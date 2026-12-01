@@ -23,10 +23,6 @@ def _format_exposure(td) -> str:
     return f"{secs:g} Second"
 
 
-# plot_plane arguments that make a contour plot rather than a heatmap
-_CONTOUR_KWARGS = ("levels", "colors", "labels", "filled", "contour_labels", "level_fields")
-
-
 def export_room_zip(
     room,
     fname=None,
@@ -35,13 +31,15 @@ def export_room_zip(
     include_lamp_plots=False,
     include_report=False,
     plot_kwargs=None,
+    contour_kwargs=None,
 ):
     """Write the room project file and all results files to a zip file.
 
     Optionally include extra files like lamp ies files, spectra files, and plots.
     `plot_kwargs` maps a plane's zone id to extra `plot_plane` arguments (a
-    `title`, `show_values`...). Given contour `levels` (with `colors`,
-    `labels`), the plane gets a contour plot as well as its heatmap.
+    `title`, `show_values`...). `contour_kwargs` maps a plane's zone id to
+    `plot_contours` arguments (`levels`, `colors`, `labels`...): such a plane
+    gets a contour plot as well as its heatmap.
     """
     # save base project
     data_dict = {"room.guv": room.save()}
@@ -58,15 +56,14 @@ def export_room_zip(
                 # Save the figure to a BytesIO object
                 title += f" ({zone.height} m)"
                 kwargs = {"title": title, **((plot_kwargs or {}).get(zone_id) or {})}
-                # The heatmap always; given levels, the contour plot beside it
-                heatmap = {k: v for k, v in kwargs.items() if k not in _CONTOUR_KWARGS}
-                fig, ax = zone.plot_plane(**heatmap)
+                fig, ax = zone.plot_plane(**kwargs)
                 img_bytes = fig_to_bytes(fig)
                 if img_bytes is not None:
                     data_dict[zone.name + ".png"] = img_bytes
-                levels = kwargs.get("levels")
-                if levels is not None and len(levels) > 0:
-                    fig, ax = zone.plot_plane(**kwargs)
+                # The heatmap always; given levels, the contour plot beside it
+                contours = (contour_kwargs or {}).get(zone_id)
+                if contours:
+                    fig, ax = zone.plot_contours(**{"title": kwargs["title"], **contours})
                     img_bytes = fig_to_bytes(fig)
                     if img_bytes is not None:
                         data_dict[zone.name + " (contours).png"] = img_bytes

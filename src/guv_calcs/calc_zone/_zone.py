@@ -899,6 +899,11 @@ class CalcPlane(CalcZone):
         """alias for plot() -- kept in for compatibility"""
         return self.plot(**kwargs)
 
+    def plot_contours(self, levels, **kwargs):
+        """Plot the plane as contours at `levels` (see _plot.plot_contours)."""
+        from ._plot import plot_contours
+        return plot_contours(self, levels, **kwargs)
+
 
 class CalcPoint(CalcZone):
     """Single-point calculation zone with FOV/view support."""

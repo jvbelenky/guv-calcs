@@ -328,7 +328,25 @@ class Room:
                     f"was loaded as {new_id}"
                 )
                 zone._assign_id(new_id)
+            if reserved is None or zone.zone_id not in standard_types:
+                room.add_calc_zone(zone)
+                continue
+            # a standard zone is fitted to the room as it is added; say so
+            # when that changes what the file had (to within a centimeter)
+            saved_coords, saved_mode = zone.coords, getattr(zone, "calc_mode", None)
             room.add_calc_zone(zone)
+            tol = convert_length(LengthUnits.METERS, room.dim.units, 0.01)
+            changed = []
+            if (saved_coords.shape != zone.coords.shape
+                    or np.abs(saved_coords - zone.coords).max() > tol):
+                changed.append("extents or height")
+            if saved_mode != getattr(zone, "calc_mode", None):
+                changed.append("calculation mode")
+            if changed:
+                warnings.warn(
+                    f"{zone.zone_id} was saved with a different {' and '.join(changed)}; "
+                    "it now follows the room's floor plan and safety standard"
+                )
 
         for obj_id, obj_data in data.get("objects", {}).items():
             room.add_object(Object.from_dict(obj_data))
@@ -343,10 +361,13 @@ class Room:
         include_lamp_plots=False,
         include_report=False,
         plot_kwargs=None,
+        contour_kwargs=None,
     ):
         """Write the project file and all results files to a zip file.
 
-        `plot_kwargs` maps a plane's zone id to extra `plot_plane` arguments.
+        `plot_kwargs` maps a plane's zone id to extra `plot_plane` arguments;
+        `contour_kwargs` maps one to `plot_contours` arguments, for a contour
+        plot beside its heatmap.
         """
         return export_room_zip(
             self,
@@ -356,6 +377,7 @@ class Room:
             include_lamp_plots=include_lamp_plots,
             include_report=include_report,
             plot_kwargs=plot_kwargs,
+            contour_kwargs=contour_kwargs,
         )
 
     def generate_report(self, fname=None):

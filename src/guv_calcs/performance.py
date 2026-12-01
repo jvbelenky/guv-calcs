@@ -18,8 +18,10 @@ import numpy as np
 # Empirically fitted from 29 test configurations.
 # Validated: 24 non-trivial tests within [0.78, 1.49] ratio, mean 1.07.
 
-# Base: direct lamp → zone calculation, O(lamps × zone_points)
-_TIME_BASE = 0.00000047
+# Base: direct lamp → zone calculation, O(lamps × zone_points). Raised from
+# 0.47e-6: rooms without reflectance measured 1.5-2x their estimate, across
+# 1-14 lamps.
+_TIME_BASE = 0.0000007
 
 # Surface → zone form factors, O(surfaces × refl_points × zone_points)
 _TIME_ZONE_REFLECT = 0.000000024

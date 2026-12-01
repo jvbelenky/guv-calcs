@@ -34,7 +34,7 @@ def test_contours_with_named_levels(lit_room):
     zone = lit_room.calc_zones["plane"]
     top = float(np.nanmax(zone.get_values()))
     levels = [top * 0.5, top * 0.1]  # unsorted on purpose
-    fig, ax = zone.plot(levels=levels, colors=["#ff0000", None], labels=["half", ""], title="Office")
+    fig, ax = zone.plot_contours(levels=levels, colors=["#ff0000", None], labels=["half", ""], title="Office")
     # Filled bands and their lines
     assert ax.collections
     assert ax.get_title() == "Office"
@@ -48,7 +48,7 @@ def test_contours_with_named_levels(lit_room):
 def test_lines_only_and_values(lit_room):
     zone = lit_room.calc_zones["plane"]
     top = float(np.nanmax(zone.get_values()))
-    fig, ax = zone.plot(levels=[top / 2], filled=False, show_values=True, decimals=1)
+    fig, ax = zone.plot_contours(levels=[top / 2], filled=False, show_values=True, decimals=1)
     fig.set_size_inches(10, 8)
     # Lines only (no filled bands) and one printed value per cell
     texts = [t.get_text() for t in ax.texts]
@@ -86,7 +86,7 @@ def test_an_obstacle_is_painted_over_the_bands():
     room.calculate()
     zone = room.calc_zones["plane"]
     assert (zone.get_values() == 0).any()
-    fig, ax = zone.plot(levels=[1, 5])
+    fig, ax = zone.plot_contours(levels=[1, 5])
     # The floor, then the obstacle's cells above every band and line
     over = [im for im in ax.images if im.get_zorder() > max(c.get_zorder() for c in ax.collections)]
     assert len(over) == 1
@@ -96,7 +96,7 @@ def test_an_obstacle_is_painted_over_the_bands():
 def test_bands_reach_the_edges_of_the_plot(lit_room):
     zone = lit_room.calc_zones["plane"]
     low = float(np.nanmin(zone.get_values()))
-    fig, ax = zone.plot(levels=[low])
+    fig, ax = zone.plot_contours(levels=[low])
     # One band at the plane's minimum covers the whole plane, edge to edge
     (x0, y0), (x1, y1) = ax.collections[0].get_paths()[0].get_extents().get_points()
     assert (x0, y0, x1, y1) == pytest.approx((0, 0, 4, 3))
@@ -109,7 +109,7 @@ def test_a_level_is_traced_on_its_own_field(lit_room):
     top = float(np.nanmax(values))
 
     def band_width(**kwargs):
-        fig, ax = zone.plot(levels=[top * 0.5], **kwargs)
+        fig, ax = zone.plot_contours(levels=[top * 0.5], **kwargs)
         (x0, _), (x1, _) = ax.collections[0].get_paths()[0].get_extents().get_points()
         plt.close(fig)
         return x1 - x0
@@ -123,7 +123,7 @@ def test_a_level_is_traced_on_its_own_field(lit_room):
 def test_export_zip_uses_plot_kwargs(lit_room):
     zone = lit_room.calc_zones["plane"]
     top = float(np.nanmax(zone.get_values()))
-    data = lit_room.export_zip(include_plots=True, plot_kwargs={"plane": {"levels": [top / 2], "title": "Custom"}})
+    data = lit_room.export_zip(include_plots=True, plot_kwargs={"plane": {"title": "Custom"}}, contour_kwargs={"plane": {"levels": [top / 2]}})
     with zipfile.ZipFile(io.BytesIO(data)) as zf:
         names = zf.namelist()
     assert f"{zone.name}.png" in names and f"{zone.name} (contours).png" in names
@@ -132,7 +132,7 @@ def test_export_zip_uses_plot_kwargs(lit_room):
 def test_contour_labels_sit_level_in_an_outline_inside_the_plot(lit_room):
     zone = lit_room.calc_zones["plane"]
     top = float(np.nanmax(zone.get_values()))
-    fig, ax = zone.plot(levels=[top * 0.3, top * 0.6])
+    fig, ax = zone.plot_contours(levels=[top * 0.3, top * 0.6])
     labels = [t for t in ax.texts if t.get_path_effects()]
     assert labels
     for t in labels:
@@ -146,7 +146,7 @@ def test_contour_labels_sit_level_in_an_outline_inside_the_plot(lit_room):
 def test_nested_contour_labels_do_not_cover_each_other(lit_room):
     zone = lit_room.calc_zones["plane"]
     top = float(np.nanmax(zone.get_values()))
-    fig, ax = zone.plot(levels=[top * f for f in (0.1, 0.3, 0.5, 0.7, 0.9)], labels=["ICNIRP", "20% ACGIH", "40% ACGIH", "60% ACGIH", ""])
+    fig, ax = zone.plot_contours(levels=[top * f for f in (0.1, 0.3, 0.5, 0.7, 0.9)], labels=["ICNIRP", "20% ACGIH", "40% ACGIH", "60% ACGIH", ""])
     renderer = fig.canvas.get_renderer()
     boxes = [t.get_window_extent(renderer) for t in ax.texts]
     assert len(boxes) >= 3
@@ -163,14 +163,14 @@ def test_contours_draw_on_a_canvas_without_a_renderer(lit_room):
     top = float(np.nanmax(zone.get_values()))
     fig = Figure()
     FigureCanvasSVG(fig)
-    zone.plot_plane(fig=fig, ax=fig.add_subplot(), levels=[top / 4, top / 2])
+    zone.plot_contours(fig=fig, ax=fig.add_subplot(), levels=[top / 4, top / 2])
     assert fig.axes[0].texts
 
 
 def test_cell_values_contrast_with_the_floor_color(lit_room):
     zone = lit_room.calc_zones["plane"]
     top = float(np.nanmax(zone.get_values()))
-    fig, ax = zone.plot_plane(
+    fig, ax = zone.plot_contours(
         levels=[top / 2, top / 4], colors=["#000000", "#111111"], floor_color="#000000",
         show_values=True, contour_labels=False,
     )
@@ -181,6 +181,14 @@ def test_cell_values_contrast_with_the_floor_color(lit_room):
 def test_export_zip_takes_levels_as_an_array(lit_room):
     zone = lit_room.calc_zones["plane"]
     top = float(np.nanmax(zone.get_values()))
-    data = lit_room.export_zip(include_plots=True, plot_kwargs={"plane": {"levels": np.array([top / 4, top / 2])}})
+    data = lit_room.export_zip(include_plots=True, contour_kwargs={"plane": {"levels": np.array([top / 4, top / 2])}})
     with zipfile.ZipFile(io.BytesIO(data)) as zf:
         assert f"{zone.name} (contours).png" in zf.namelist()
+
+
+def test_a_heatmap_takes_no_contour_arguments(lit_room):
+    zone = lit_room.calc_zones["plane"]
+    with pytest.raises(TypeError):
+        zone.plot_plane(levels=[1.0])
+    with pytest.raises(ValueError):
+        zone.plot_contours([])

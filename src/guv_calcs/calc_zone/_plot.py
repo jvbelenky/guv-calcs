@@ -70,7 +70,51 @@ def plot_plane(
     vmax=None,
     title=None,
     colormap=None,
-    levels=None,
+    show_values=False,
+    decimals=2,
+):
+    """
+    Plot the image of the radiation pattern as a heatmap.
+    Works for any plane orientation (axis-aligned or arbitrary).
+
+    Args:
+        zone: CalcPlane instance
+        colormap: Matplotlib colormap name (defaults to "plasma")
+        show_values: print each cell's value where it fits
+        decimals: decimals for the printed values
+    """
+    colormap = colormap or "plasma"
+    fig, ax = _figure(fig, ax)
+    values = zone.get_values()
+    if values is None:
+        return fig, ax
+
+    as_image, extent, axis_labels = _plane_image(zone.geometry)
+    values = np.asarray(values, dtype=float)
+    vmin = np.nanmin(values) if vmin is None else vmin
+    vmax = np.nanmax(values) if vmax is None else vmax
+    img = ax.imshow(
+        as_image(values), extent=extent, vmin=vmin, vmax=vmax, cmap=colormap,
+        origin='lower', aspect='equal',
+    )
+    cbar = fig.colorbar(img, pad=0.03)
+    cbar.set_label(zone.value_units, loc="center")
+    if show_values:
+        _draw_cell_values(
+            fig, ax, as_image(values), extent, decimals,
+            lambda v: plt.get_cmap(colormap)((v - vmin) / ((vmax - vmin) or 1))[:3],
+        )
+    _label_axes(ax, axis_labels, title)
+    return fig, ax
+
+
+def plot_contours(
+    zone,
+    levels,
+    fig=None,
+    ax=None,
+    title=None,
+    colormap=None,
     colors=None,
     labels=None,
     filled=True,
@@ -81,15 +125,15 @@ def plot_plane(
     level_fields=None,
 ):
     """
-    Plot the image of the radiation pattern.
-    Works for any plane orientation (axis-aligned or arbitrary).
+    Plot a plane as contours: filled bands between ascending levels, with a
+    banded colorbar. Works for any plane orientation.
 
     Args:
         zone: CalcPlane instance
-        colormap: Matplotlib colormap name (defaults to "plasma")
-        levels: contour levels; given, the plane is drawn as contours (filled
-            bands between ascending levels) instead of a heatmap
-        colors: one color per level (defaults to evenly spaced along the colormap)
+        levels: the contour levels, in the zone's value units
+        colormap: Matplotlib colormap name the default colors are spaced
+            along (defaults to "plasma")
+        colors: one color per level
         labels: one name per level, drawn on its line and in the colorbar in
             place of the value (None or "" keeps the value)
         filled: fill the bands between levels; otherwise draw lines only
@@ -102,76 +146,70 @@ def plot_plane(
             values): a limit's line drawn where each point's own fraction of
             the limit reaches it, in a room whose lamps have different limits
     """
-    if colormap is None:
-        colormap = "plasma"
+    if levels is None or len(levels) == 0:
+        raise ValueError("plot_contours needs at least one level")
+    colormap = colormap or "plasma"
+    fig, ax = _figure(fig, ax)
+    values = zone.get_values()
+    if values is None:
+        return fig, ax
+
+    as_image, extent, axis_labels = _plane_image(zone.geometry)
+    plot_values = as_image(values)
+
+    # ascending, each level with its color, name and field
+    order = np.argsort(levels)
+
+    def per_level(seq):
+        seq = [] if seq is None else list(seq)
+        return [seq[i] if i < len(seq) else None for i in order]
+
+    levels = [float(levels[i]) for i in order]
+    colors = _level_colors(levels, per_level(colors), colormap)
+    fields = [None if f is None else as_image(f) for f in per_level(level_fields)]
+    _draw_contours(
+        fig, ax, plot_values, extent, levels, colors, per_level(labels), filled,
+        contour_labels, decimals, floor_color, zone.value_units, fields,
+    )
+    if show_values:
+        def band_color(v):
+            band = np.searchsorted(levels, v, side="right") - 1
+            return mcolors.to_rgb(colors[band] if band >= 0 else floor_color)
+
+        _draw_cell_values(fig, ax, plot_values, extent, decimals, band_color)
+    _label_axes(ax, axis_labels, title)
+    return fig, ax
+
+
+def _figure(fig, ax):
+    """The figure and axes to draw on, made or found where not given."""
     if fig is None:
         if ax is None:
-            fig, ax = plt.subplots()
-        else:
-            fig = plt.gcf()
-    else:
-        if ax is None:
-            ax = fig.axes[0]
+            return plt.subplots()
+        return plt.gcf(), ax
+    return fig, (fig.axes[0] if ax is None else ax)
 
-    title = "" if title is None else title
-    values = zone.get_values()
 
-    if values is not None:
-        geom = zone.geometry
-        u_label, v_label, extent, v_positive = _plane_axes(geom)
+def _plane_image(geom):
+    """What lays a plane's values out as an image: a function turning values
+    into the (rows=v, cols=u) array, the imshow extent and the axis labels."""
+    u_label, v_label, extent, v_positive = _plane_axes(geom)
 
-        def as_image(arr):
-            if not geom.is_rectangular:
-                # polygon planes: plot the full bounding grid, NaN (blank) outside
-                arr = geom.values_to_full_grid(arr, fill=np.nan)
-            # rows=v, cols=u, positive v at the top
-            arr = np.asarray(arr, dtype=float).reshape(geom.num_x, geom.num_y).T
-            return arr if v_positive else arr[::-1]
+    def as_image(arr):
+        if not geom.is_rectangular:
+            # polygon planes: plot the full bounding grid, NaN (blank) outside
+            arr = geom.values_to_full_grid(arr, fill=np.nan)
+        # positive v at the top
+        arr = np.asarray(arr, dtype=float).reshape(geom.num_x, geom.num_y).T
+        return arr if v_positive else arr[::-1]
 
-        values = np.asarray(values, dtype=float)
-        plot_values = as_image(values)
+    return as_image, extent, (u_label, v_label)
 
-        if levels is not None and len(levels) > 0:
-            # ascending, each level with its color, name and field
-            order = np.argsort(levels)
 
-            def per_level(seq):
-                seq = [] if seq is None else list(seq)
-                return [seq[i] if i < len(seq) else None for i in order]
-
-            levels = [float(levels[i]) for i in order]
-            colors = _level_colors(levels, per_level(colors), colormap)
-            fields = [None if f is None else as_image(f) for f in per_level(level_fields)]
-            _draw_contours(
-                fig, ax, plot_values, extent, levels, colors, per_level(labels), filled,
-                contour_labels, decimals, floor_color, zone.value_units, fields,
-            )
-        else:
-            vmin = np.nanmin(values) if vmin is None else vmin
-            vmax = np.nanmax(values) if vmax is None else vmax
-            img = ax.imshow(
-                plot_values,
-                extent=extent,
-                vmin=vmin,
-                vmax=vmax,
-                cmap=colormap,
-                origin='lower',
-                aspect='equal'
-            )
-            cbar = fig.colorbar(img, pad=0.03)
-            cbar.set_label(zone.value_units, loc="center")
-
-        if show_values:
-            _draw_cell_values(
-                fig, ax, plot_values, extent, decimals, levels, colors, floor_color,
-                colormap, vmin, vmax,
-            )
-
-        ax.set_xlabel(u_label)
-        ax.set_ylabel(v_label)
-        ax.set_title(title)
-
-    return fig, ax
+def _label_axes(ax, axis_labels, title):
+    ax.set_xlabel(axis_labels[0])
+    ax.set_ylabel(axis_labels[1])
+    ax.set_title("" if title is None else title)
 
 
 def _plane_axes(geom):
@@ -337,9 +375,9 @@ def _darker(color):
     return (r * 0.55, g * 0.55, b * 0.55)
 
 
-def _draw_cell_values(fig, ax, values, extent, decimals, levels, colors, floor_color,
-                      colormap, vmin, vmax):
-    """Each cell's value, in black or white against its color, sized to fit the cell."""
+def _draw_cell_values(fig, ax, values, extent, decimals, cell_color):
+    """Each cell's value, in black or white against its color (`cell_color`
+    gives a value's rgb), sized to fit the cell."""
     nv, nu = values.shape
     bbox = ax.get_position()
     width_in, height_in = fig.get_size_inches()
@@ -350,21 +388,12 @@ def _draw_cell_values(fig, ax, values, extent, decimals, levels, colors, floor_c
     if size < 3:
         return
     x, y = _cell_centers(extent, values.shape)
-    contoured = levels is not None and len(levels) > 0
-    if not contoured:
-        cmap = plt.get_cmap(colormap)
-        lo = np.nanmin(values) if vmin is None else vmin
-        hi = np.nanmax(values) if vmax is None else vmax
     for j in range(nv):
         for i in range(nu):
             v = values[j, i]
             if not np.isfinite(v):
                 continue
-            if contoured:
-                band = np.searchsorted(levels, v, side="right") - 1
-                rgb = mcolors.to_rgb(colors[band] if band >= 0 else floor_color)
-            else:
-                rgb = cmap((v - lo) / ((hi - lo) or 1))[:3]
+            rgb = cell_color(v)
             dark = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2] < 0.5
             ax.text(x[i], y[j], f"{v:.{decimals}f}", ha="center", va="center", fontsize=size,
                     color="white" if dark else "black")

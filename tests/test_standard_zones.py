@@ -185,3 +185,45 @@ class TestStandardZoneLock:
         kept = [z for k, z in loaded.calc_zones.items() if k.startswith("SkinLimits")]
         assert len(kept) == 1 and isinstance(kept[0], CalcVol) and not kept[0].is_standard
         assert kept[0].zone_id != "SkinLimits"
+
+
+class TestLoadSaysWhatItRefits:
+
+    @pytest.fixture
+    def room(self):
+        from guv_calcs import Room
+        return Room(x=6, y=4, z=2.7).add_standard_zones()
+
+    def _load(self, data):
+        import warnings
+        from guv_calcs import Room
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            loaded = Room.from_dict(data)
+        return loaded, [str(w.message) for w in caught if "now follows the room" in str(w.message)]
+
+    def test_a_file_that_matches_its_room_loads_quietly(self, room):
+        assert self._load(room.to_dict())[1] == []
+
+    def test_a_customised_height_is_reported(self, room):
+        eye = room.calc_zones["EyeLimits"]
+        eye._geometry = eye.geometry.update_legacy(height=1.2)  # as 0.10.0 allowed
+        loaded, messages = self._load(room.to_dict())
+        assert loaded.calc_zones["EyeLimits"].height == pytest.approx(1.8)
+        assert len(messages) == 1 and "EyeLimits" in messages[0] and "extents or height" in messages[0]
+
+    def test_a_customised_calc_mode_is_reported(self, room):
+        data = room.to_dict()
+        data["calc_zones"]["SkinLimits"].update(calc_mode="fluence_rate", horiz=False, vert=False, use_normal=False)
+        loaded, messages = self._load(data)
+        assert len(messages) == 1 and "SkinLimits" in messages[0] and "calculation mode" in messages[0]
+
+    def test_the_old_rounded_feet_height_is_not_worth_a_warning(self):
+        from guv_calcs import Room
+        room = Room(x=20, y=13, z=9, units="feet").add_standard_zones()
+        for zone_id in ("EyeLimits", "SkinLimits"):
+            zone = room.calc_zones[zone_id]
+            zone._geometry = zone.geometry.update_legacy(height=5.9)  # 0.10.0's 1.8 m
+        loaded, messages = self._load(room.to_dict())
+        assert messages == []
+        assert loaded.calc_zones["EyeLimits"].height == pytest.approx(1.8 / 0.3048)
