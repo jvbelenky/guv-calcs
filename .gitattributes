@@ -1,0 +1,8 @@
+# source and docs are LF; bundled data files (IES, CSV) keep the line endings they came with
+*.py text eol=lf
+*.md text eol=lf
+*.toml text eol=lf
+*.json text eol=lf
+*.yml text eol=lf
+Makefile text eol=lf
+src/guv_calcs/data/** -text
