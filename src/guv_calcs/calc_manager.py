@@ -255,7 +255,7 @@ class LightingCalculator:
             if RECALC:
                 form_factors = surface._calculate_coordinates(zv)
                 if enable_occlusion:
-                    _apply_transmission(form_factors, surface, surface_id, zv, surfaces)
+                    form_factors = _apply_transmission(form_factors, surface, surface_id, zv, surfaces)
             else:
                 entry = self.cache.surface_cache[surface_id]
                 form_factors = entry.form_factors
@@ -494,11 +494,17 @@ def _chunk_rows(n_rows, n_cols, bytes_per_entry):
         yield slice(start, min(start + rows, n_rows))
 
 
+# Bytes of ray-test intermediates per (surface point, zone point) pair in
+# compute_transmission: the float64 transmission, the hit test's (rows, Z, 3)
+# direction and hit-point arrays and its boolean masks.
+_TRANSMISSION_BYTES_PER_ENTRY = 128
+
+
 def _apply_transmission(form_factors, surface, surface_id, zv, surfaces):
-    """Scale the (surface grid, zone grid) form factors in place by the
-    transmission of the other surfaces along each surface point → zone
-    point ray. Done in chunks of surface points: the ray tests build several
-    float64 (rows, Z, 3) arrays per occluder."""
+    """The (surface grid, zone grid) form factors scaled by the transmission
+    of the other surfaces along each surface point → zone point ray (in
+    place where the array allows). Done in chunks of surface points: the ray
+    tests build several float64 (rows, Z, 3) arrays per occluder."""
     sources = surface.plane.coords.reshape(-1, 3)
     targets = zv.coords.reshape(-1, 3)
     flat = form_factors.reshape(sources.shape[0], targets.shape[0])
@@ -507,12 +513,7 @@ def _apply_transmission(form_factors, surface, surface_id, zv, surfaces):
             sources[rows], targets, surfaces, exclude=surface_id
         )
         flat[rows] *= transmission.astype("float32")
-
-
-# Bytes of ray-test intermediates per (surface point, zone point) pair in
-# compute_transmission: the float64 transmission, the hit test's (rows, Z, 3)
-# direction and hit-point arrays and its boolean masks.
-_TRANSMISSION_BYTES_PER_ENTRY = 128
+    return flat.reshape(form_factors.shape)
 
 
 # reused in reflectance.py
