@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-01
+
 ### Added
 - Lamp placement works around what is in the room. `LampPlacer` takes `obstacles` (footprints of whatever reaches lamp height: no lamp is placed inside one or aimed through one), `keep_out` (ceiling areas no lamp may go in) and `tile_grid` (downlights go to ceiling tile centres). `Room.place_lamp`, `place_lamps` and `aim_lamps` pass the room's objects as obstacles; `obstacle_footprints(objects, z)` and `Object.footprint()` give the footprints
 - Calc planes on part of a wall, with an outline drawn in wall coordinates: `CalcPlane.from_wall_region`, `SurfaceGrid.from_wall_region`; `geometry.wall_frame_of` finds the wall a vertical plane sits on and its outline there. A plane made this way remembers its wall (`SurfaceGrid.wall_region`, saved with the room) and follows it when the room's dimensions change, keeping its outline as drawn; moving it any other way drops the link
