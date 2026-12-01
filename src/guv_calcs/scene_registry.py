@@ -198,9 +198,24 @@ class ZoneRegistry(Registry["CalcZone"]):
     fit: Optional[Callable[[str, "CalcZone"], None]] = None
 
     def _prepare(self, key, zone):
-        if self.fit is not None and key in STANDARD_ZONE_IDS and isinstance(zone, CalcZone):
-            self.fit(key, zone)
+        if isinstance(zone, CalcZone):
+            zone._standard = False  # until fitted under a reserved id
+            if self.fit is not None and key in STANDARD_ZONE_IDS:
+                self.fit(key, zone)
         return zone
+
+    def __delitem__(self, key):
+        self._items.pop(key)._standard = False
+
+    def remove(self, key):
+        zone = super().remove(key)
+        zone._standard = False
+        return zone
+
+    def clear(self):
+        for zone in self._items.values():
+            zone._standard = False
+        super().clear()
 
     def _get_coords(self, zone):
         return zone.coords

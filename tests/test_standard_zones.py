@@ -104,3 +104,84 @@ class TestCreateStandardZones:
         for zone in zones:
             for n in zone.num_points:
                 assert n <= DEFAULT_PLANE_NUM_POINTS
+
+
+class TestStandardZoneLock:
+    """A room locks the standard zones it keeps fitted; nothing else is locked."""
+
+    @pytest.fixture
+    def room(self):
+        from guv_calcs import Room
+        return Room(x=6, y=4, z=2.7).add_standard_zones()
+
+    def test_a_zone_outside_a_room_is_free_whatever_its_id(self):
+        plane = CalcPlane.from_polygon([(0, 0), (1, 0), (1, 1), (0, 1)], height=1, zone_id="EyeLimits")
+        assert not plane.is_standard
+        plane.set_height(1.5)
+        plane.set_calc_mode("planar_normal")
+        assert plane.height == 1.5
+
+    def test_extents_and_height_are_locked_however_they_are_set(self, room):
+        eye = room.calc_zones["EyeLimits"]
+        assert eye.is_standard
+        for change in (
+            lambda: eye.set_height(1.2),
+            lambda: eye.set_dimensions(x2=3),
+            lambda: setattr(eye, "geometry", eye.geometry.update_legacy(height=1.2)),
+        ):
+            with pytest.raises(ValueError, match="follows the room"):
+                change()
+        assert eye.height == pytest.approx(1.8)
+
+    def test_calc_mode_is_locked(self, room):
+        eye = room.calc_zones["EyeLimits"]
+        mode = eye.calc_mode
+        with pytest.raises(ValueError, match="calculation mode"):
+            eye.set_calc_mode("planar_normal")
+        with pytest.raises(ValueError, match="calculation mode"):
+            eye.fov_vert = 10
+        assert eye.calc_mode == mode
+        eye.set_calc_mode(mode)  # no change, no complaint
+
+    def test_resolution_and_dose_settings_stay_editable(self, room):
+        eye = room.calc_zones["EyeLimits"]
+        eye.set_num_points(20, 30)
+        eye.set_spacing(0.5, 0.5)
+        eye.set_offset(False)
+        eye.set_dose_time(hours=4)
+        assert tuple(eye.geometry.spacing_init) == (0.5, 0.5)
+
+    def test_the_room_still_refits_a_locked_zone(self, room):
+        room.set_dimensions(x=8)
+        room.set_standard(PhotStandard.UL8802)
+        eye = room.calc_zones["EyeLimits"]
+        assert eye.geometry.x2 == pytest.approx(8)
+        assert eye.height == pytest.approx(1.9)
+        assert eye.is_standard
+
+    def test_a_removed_zone_is_free_again(self, room):
+        eye = room.calc_zones.pop("EyeLimits")
+        assert not eye.is_standard
+        eye.set_height(1.2)
+        skin = room.calc_zones["SkinLimits"]
+        room.remove_calc_zone("SkinLimits")
+        assert not skin.is_standard
+
+    def test_a_copy_keeps_its_own_lock(self, room):
+        copy = room.copy()
+        with pytest.raises(ValueError):
+            copy.calc_zones["EyeLimits"].set_height(1.2)
+        copy.set_dimensions(x=8)
+        assert copy.calc_zones["EyeLimits"].geometry.x2 == pytest.approx(8)
+        assert room.calc_zones["EyeLimits"].geometry.x2 == pytest.approx(6)
+
+    def test_load_renames_another_kind_of_zone_under_a_reserved_id(self, room):
+        from guv_calcs import Room
+        data = room.to_dict()
+        volume = dict(data["calc_zones"]["WholeRoomFluence"], zone_id="SkinLimits")
+        data["calc_zones"]["SkinLimits"] = volume
+        with pytest.warns(UserWarning, match="reserved"):
+            loaded = Room.from_dict(data)
+        kept = [z for k, z in loaded.calc_zones.items() if k.startswith("SkinLimits")]
+        assert len(kept) == 1 and isinstance(kept[0], CalcVol) and not kept[0].is_standard
+        assert kept[0].zone_id != "SkinLimits"

@@ -780,7 +780,8 @@ class TestStandardZonesFollowRoom:
         stale = Room(x=6, y=4, z=2.7).add_standard_zones()
         room.set_units(units)
         stale.set_units(units)
-        stale.calc_zones["EyeLimits"].geometry = (
+        # (as an older version saved it: the zone is locked now)
+        stale.calc_zones["EyeLimits"]._geometry = (
             stale.calc_zones["EyeLimits"].geometry.update_legacy(height=1.75)
         )
         stale.calc_zones["EyeLimits"].set_num_points(20, 30)

@@ -312,13 +312,23 @@ class Room:
         for lampid, lamp in data.get("lamps", {}).items():
             room.add_lamp(Lamp.from_dict(lamp))
 
+        zone_types = {"Point": CalcPoint, "Plane": CalcPlane, "Volume": CalcVol}
+        standard_types = {z.zone_id: type(z) for z in create_standard_zones(room.standard, room.dim)}
         for zoneid, zone in data.get("calc_zones", {}).items():
-            if zone["calctype"] == "Point":
-                room.add_calc_zone(CalcPoint.from_dict(zone))
-            elif zone["calctype"] == "Plane":
-                room.add_calc_zone(CalcPlane.from_dict(zone))
-            elif zone["calctype"] == "Volume":
-                room.add_calc_zone(CalcVol.from_dict(zone))
+            if zone["calctype"] not in zone_types:
+                continue
+            zone = zone_types[zone["calctype"]].from_dict(zone)
+            reserved = standard_types.get(zone.zone_id)
+            if reserved is not None and type(zone) is not reserved:
+                # a reserved id holding some other kind of zone: keep the zone
+                new_id = room.calc_zones._unique_id(f"{zone.zone_id}-{zone.calctype}")
+                warnings.warn(
+                    f"{zone.zone_id} is reserved for the room's standard "
+                    f"{reserved.__name__}; the saved {type(zone).__name__} "
+                    f"was loaded as {new_id}"
+                )
+                zone._assign_id(new_id)
+            room.add_calc_zone(zone)
 
         for obj_id, obj_data in data.get("objects", {}).items():
             room.add_object(Object.from_dict(obj_data))
@@ -984,6 +994,7 @@ class Room:
                 f"{zone_id} is reserved for a standard {type(template).__name__}"
             )
         geometry = zone.geometry
+        zone._standard = False  # unlocked while the room sets it
         zone.geometry = template.geometry.update(
             spacing_init=geometry.spacing_init,
             num_points_init=geometry.num_points_init,
@@ -995,6 +1006,7 @@ class Room:
             zone.fov_vert, zone.fov_horiz = template.fov_vert, template.fov_horiz
             zone.view_direction = template.view_direction
             zone.view_target = template.view_target
+        zone._standard = True
 
     def _sync_standard_zones(self):
         """Fit every standard zone in the room."""

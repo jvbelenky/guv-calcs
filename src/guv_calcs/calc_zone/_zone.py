@@ -10,7 +10,13 @@ from ..geometry import RoomDimensions, WallFace
 from ..geometry import Polygon2D
 from .._serialization import init_from_dict, deserialize_geometry, migrate_zone_dict, migrate_legacy_zone_geometry
 from ..plane_calc_mode import PlaneCalcMode
-from ._standard_ids import STANDARD_ZONE_IDS
+
+
+# What a room sets on its standard zones along with their geometry
+_FITTED_FLAGS = frozenset({
+    "horiz", "vert", "use_normal", "fov_vert", "fov_horiz",
+    "view_direction", "view_target",
+})
 
 
 @dataclass(frozen=True)
@@ -117,6 +123,7 @@ class CalcZone(ABC):
         self._exposure_time = self._parse_exposure_time(hours, minutes, seconds)
         self.enabled = enabled
         self.display_mode = display_mode
+        self._standard = False  # set by the room that keeps this zone fitted
 
         # these will all be calculated after spacing is set, which is set in the subclass
         self._geometry = None
@@ -183,15 +190,20 @@ class CalcZone(ABC):
 
     @property
     def is_standard(self) -> bool:
-        """Standard zones follow their room; only their resolution is editable."""
-        return self._zone_id in STANDARD_ZONE_IDS
+        """True for a standard zone its room keeps fitted: only its
+        resolution, offset and dose settings are its own."""
+        return self.__dict__.get("_standard", False)
 
-    def _require_custom(self):
-        if self.is_standard:
-            raise ValueError(
-                f"{self.name} follows the room's floor plan and safety standard; "
-                "its extents and height can't be set directly"
-            )
+    def _locked(self, what: str):
+        return ValueError(
+            f"{self.name} follows the room's floor plan and safety standard; "
+            f"its {what} can't be set directly"
+        )
+
+    def __setattr__(self, name, value):
+        if name in _FITTED_FLAGS and self.is_standard and getattr(self, name) != value:
+            raise self._locked("calculation mode")
+        super().__setattr__(name, value)
 
     @property
     @abstractmethod
@@ -235,6 +247,16 @@ class CalcZone(ABC):
 
     @geometry.setter
     def geometry(self, new_geom):
+        if self.is_standard and new_geom != self._geometry:
+            # a standard zone's grid may change its resolution, nothing else
+            old = self._geometry
+            same_place = new_geom.update(
+                spacing_init=old.spacing_init,
+                num_points_init=old.num_points_init,
+                offset=old.offset,
+            )
+            if same_place != old:
+                raise self._locked("extents and height")
         if self._geometry != new_geom:  # only clear if geometry is different
             if hasattr(self, "result") and self.result is not None:
                 self.result.init()
@@ -419,7 +441,6 @@ class CalcZone(ABC):
                 )
 
     def set_dimensions(self, x1=None, x2=None, y1=None, y2=None, z1=None, z2=None):
-        self._require_custom()
         if self.geometry is not None:
             mins = self._strip_tpl(
                 self._coalesce(x1, self.geometry.x1),
@@ -844,17 +865,14 @@ class CalcPlane(CalcZone):
         return True
 
     def set_height(self, height):
-        self._require_custom()
         self.geometry = self.geometry.update_legacy(height=height)
         return self
 
     def set_ref_surface(self, ref_surface):
-        self._require_custom()
         self.geometry = self.geometry.update_legacy(ref_surface=ref_surface)
         return self
 
     def set_direction(self, direction):
-        self._require_custom()
         self.geometry = self.geometry.update_legacy(direction=direction)
         return self
 
