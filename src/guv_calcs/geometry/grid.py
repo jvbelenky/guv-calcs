@@ -643,17 +643,16 @@ class SurfaceGrid(_GridBase):
 
     def follow_wall(self, dims):
         """This grid put back in its place on its wall in `dims`, keeping its
-        resolution: the wall may have moved or changed size. A grid with no
-        wall_region is returned as is; one whose wall is gone stays where it
-        is and forgets the wall."""
+        resolution: the wall may have moved or changed size. Its outline is
+        kept as drawn, even where a shorter wall leaves it sticking out. A
+        grid with no wall_region is returned as is; one whose wall is gone
+        stays where it is and forgets the wall."""
         region = self.wall_region
         if region is None:
             return self
         face = dims.faces.get(region.wall_id)
         if not isinstance(face, WallFace):
             return self.update(wall_region=None)
-        length = float(np.hypot(face.x2 - face.x1, face.y2 - face.y1))
-        region = region.fitted(length, face.z_height)
         return SurfaceGrid.from_wall_region(
             p1=(face.x1, face.y1),
             p2=(face.x2, face.y2),

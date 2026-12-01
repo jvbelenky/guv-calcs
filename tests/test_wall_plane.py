@@ -248,12 +248,14 @@ class TestWallRegionRemembered:
         room.set_dimensions(x=8, z=3)
         assert room.calc_zones["w"].geometry._spans == pytest.approx((8, 3))
 
-    def test_a_region_left_sticking_out_slides_back_onto_the_wall(self):
+    def test_a_region_left_sticking_out_keeps_its_outline(self):
         room = self._room()
-        room.set_dimensions(x=2.5)  # shorter than where the region ended
+        with pytest.warns(UserWarning, match="outside the wall"):
+            room.set_dimensions(x=2.5)  # shorter than where the region ended
         a_min, up_min, a_max, up_max = self._frame(room).polygon.bounding_box
-        assert (a_min, a_max) == pytest.approx((0.5, 2.5))
+        assert (a_min, a_max) == pytest.approx((1.0, 3.0))
         assert (up_min, up_max) == pytest.approx((0.5, 2.0))
+        assert not room.calc_zones["w"].nudge_into_bounds(room.dim)
 
     def test_save_and_load_keep_the_wall(self):
         from guv_calcs import Room

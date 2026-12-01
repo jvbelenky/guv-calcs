@@ -44,22 +44,6 @@ class WallFrame(NamedTuple):
             )
         return self._replace(normal_offset=self.normal_offset * factor, polygon=polygon)
 
-    def fitted(self, length: float, height: float) -> "WallFrame":
-        """The placement slid back onto a wall of this size, where its
-        outline has come to stick out and still fits."""
-        if self.polygon is None:
-            return self
-        a_min, up_min, a_max, up_max = self.polygon.bounding_box
-        da = -a_min if a_min < 0 else min(0.0, length - a_max)
-        dup = -up_min if up_min < 0 else min(0.0, height - up_max)
-        if a_max - a_min > length:
-            da = 0.0
-        if up_max - up_min > height:
-            dup = 0.0
-        if da == 0 and dup == 0:
-            return self
-        return self._replace(polygon=self.polygon.translate(da, dup))
-
 
 def wall_frame_of(grid, dims, tol: float = 1e-6) -> WallFrame | None:
     """Find the wall a vertical plane sits on and its place on that wall.
