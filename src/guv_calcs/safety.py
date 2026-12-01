@@ -156,7 +156,7 @@ def _tlv(ref, weights: dict) -> float:
     )
 
 
-def effective_tlvs(room, zone, standard=PhotStandard.ACGIH, target: str = "eye"):
+def effective_tlvs(room, zone, standard=None, target: str = "eye"):
     """
     The TLV (mJ/cm2 per 8 hours) at each point of `zone` for the mix of lamps
     lighting it, shaped like `zone.get_values()`.
@@ -169,9 +169,10 @@ def effective_tlvs(room, zone, standard=PhotStandard.ACGIH, target: str = "eye")
     light at the same point gives the same TLV.
 
     Points that no lamp with a TLV lights directly are NaN. Returns None when
-    no lamp with a TLV lights the zone.
+    no lamp with a TLV lights the zone. TLVs come from `standard`, defaulting
+    to the room's.
     """
-    weights = get_weights(target, PhotStandard.from_any(standard))
+    weights = get_weights(target, PhotStandard.from_any(standard or room.standard))
     total = None
     weighted = None
     for lamp_id, lamp in room.lamps.items():
@@ -323,9 +324,12 @@ def check_lamps(room, standard=None) -> SafetyCheckResult:
     dimmed_weighted_skin_dose = np.zeros(skin_values.shape)
     dimmed_weighted_eye_dose = np.zeros(eye_values.shape)
 
+    skin_by_lamp = skin.calculator.cache.values_by_lamp()
+    eye_by_lamp = eye.calculator.cache.values_by_lamp()
+
     # Check if any individual lamp exceeds the limits
     for lamp_id, lamp in room.lamps.items():
-        if lamp_id in eye.lamp_cache.keys() and lamp_id in skin.lamp_cache.keys():
+        if lamp_id in eye_by_lamp and lamp_id in skin_by_lamp:
             # Fetch the TLVs for this specific lamp
             tlvs = lamp.get_tlvs(standard or room.standard)
             if tlvs[0] is None or tlvs[1] is None:
@@ -340,9 +344,10 @@ def check_lamps(room, standard=None) -> SafetyCheckResult:
 
             skinmax, eyemax = tlvs
 
-            # These are irradiance values, not dose
-            skinrad = skin.lamp_cache[lamp_id].values
-            eyerad = eye.lamp_cache[lamp_id].values
+            # These are irradiance values, not dose; each lamp's share of the
+            # reflected light is counted with it
+            skinrad = skin_by_lamp[lamp_id]
+            eyerad = eye_by_lamp[lamp_id]
 
             # Convert to dose (mJ/cm2)
             skinvals = skinrad * skin.exposure_time.total_seconds() / 1e3

@@ -33,6 +33,8 @@ class ZoneCache:
     calc_state: tuple | None = None
     update_state: tuple | None = None
     scene_geometry_state: tuple | None = None
+    # total reflected values at the zone's points (None without reflectance)
+    reflected_values: np.ndarray | None = None
 
     def needs_recalc(self, calc_state, lamp_id, lamp_calc_state):
         if calc_state != self.calc_state:
@@ -98,16 +100,48 @@ class ZoneCache:
             return entry.values
         return None
 
+    def values_by_lamp(self):
+        """Each cached lamp's values at every point, its share of the
+        reflected light included.
+
+        Reflected light isn't tracked per lamp. At each point it is taken to
+        have the mix of the direct light there, and where no direct light
+        reaches, the mix of the zone's direct light overall. With one lamp,
+        or lamps of one kind, nothing is assumed.
+        """
+        direct = {
+            key: entry.values
+            for key, entry in self.lamp_cache.items()
+            if entry.values is not None
+        }
+        if self.reflected_values is None or not direct:
+            return direct
+        reflected = self.reflected_values.reshape(-1)
+        direct = {key: np.asarray(v, dtype=float) for key, v in direct.items()}
+        total = sum(v.reshape(-1) for v in direct.values())
+        grand = total.sum()
+        result = {}
+        for key, values in direct.items():
+            overall = values.sum() / grand if grand > 0 else 1 / len(direct)
+            share = np.divide(
+                values.reshape(-1), total,
+                out=np.full(total.shape, overall), where=total > 0,
+            )
+            result[key] = values + (reflected * share).reshape(values.shape)
+        return result
+
     def by_wavelength(self, lamps, reduce=None):
-        """Return {wavelength: summed values} for cached lamps.
+        """Return {wavelength: summed values} for cached lamps, reflected
+        light included (see values_by_lamp).
 
         If reduce is given (e.g. np.mean, np.max), apply it to each
         wavelength's summed array before returning.
         """
         result = {}
+        by_lamp = self.values_by_lamp()
         for key, lamp in lamps.items():
-            entry = self.lamp_cache.get(key)
-            if entry is None or entry.values is None:
+            values = by_lamp.get(key)
+            if values is None:
                 continue
             if lamp.wavelength is None:
                 msg = (
@@ -118,9 +152,9 @@ class ZoneCache:
                 continue
             wv = lamp.wavelength
             if wv in result:
-                result[wv] = result[wv] + entry.values
+                result[wv] = result[wv] + values
             else:
-                result[wv] = entry.values.copy()
+                result[wv] = values.copy()
         if reduce is not None:
             result = {wv: reduce(vals) for wv, vals in result.items()}
         return result
@@ -243,6 +277,7 @@ class LightingCalculator:
 
             total += (values * surface.R).reshape(*zv.num_points).astype("float32")
 
+        total = total.astype("float32")
         # update cache with new surface entries
         self.cache = ZoneCache(
             lamp_cache=self.cache.lamp_cache,
@@ -250,9 +285,10 @@ class LightingCalculator:
             calc_state=self.cache.calc_state,
             update_state=self.cache.update_state,
             scene_geometry_state=scene_geo,
+            reflected_values=total,
         )
 
-        return total.astype("float32")
+        return total
 
     def _to_meters(self, R, lamp):
         """Convert distance array to meters for inverse-square calculation."""
