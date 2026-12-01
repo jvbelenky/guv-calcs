@@ -4,6 +4,8 @@ import numpy as np
 import warnings
 from .axis import Axis1D
 from .polygon import Polygon2D
+from .room_dims import WallFace
+from .wall_plane import WallFrame
 from .._serialization import init_from_dict, migrate_surface_grid_dict, migrate_volume_grid_dict
 from ..units import convert_length, convert_length_tuple
 
@@ -261,6 +263,9 @@ class _GridBase:
 @dataclass(frozen=True, eq=False)
 class SurfaceGrid(_GridBase):
     """A 2D surface grid in 3D space. Replaces PlaneGrid and PolygonGrid."""
+
+    # the grid's place on a room wall, when it was made there (from_wall_region)
+    wall_region: WallFrame | None = None
 
     @property
     def _spans(self) -> tuple:
@@ -526,7 +531,7 @@ class SurfaceGrid(_GridBase):
 
     @classmethod
     def from_wall_region(cls, p1, p2, z_height, polygon=None,
-                         normal_offset=0.0, flip=False, **kwargs):
+                         normal_offset=0.0, flip=False, wall_id=None, **kwargs):
         """Create a plane on part of a vertical wall.
 
         ``polygon`` is in wall coordinates: (distance along from p1, height
@@ -534,6 +539,10 @@ class SurfaceGrid(_GridBase):
         the left of p1->p2 (into the room for a CCW outline); ``flip``
         reverses it. ``normal_offset`` moves the plane along the
         room-facing normal whatever the flip.
+
+        Given the wall's ``wall_id``, the plane remembers its place on that
+        wall (``wall_region``) and can follow it when the room changes
+        (``follow_wall``).
         """
         p1 = np.asarray(p1, float)
         p2 = np.asarray(p2, float)
@@ -541,10 +550,12 @@ class SurfaceGrid(_GridBase):
         length = float(np.hypot(d[0], d[1]))
         if length < 1e-12:
             raise ValueError("wall endpoints must differ")
+        if polygon is not None and not isinstance(polygon, Polygon2D):
+            polygon = Polygon2D(vertices=tuple(tuple(v) for v in polygon))
+        if wall_id is not None:
+            kwargs["wall_region"] = WallFrame(wall_id, float(normal_offset), bool(flip), polygon)
         if polygon is None:
             polygon = Polygon2D.rectangle(length, z_height)
-        elif not isinstance(polygon, Polygon2D):
-            polygon = Polygon2D(vertices=tuple(tuple(v) for v in polygon))
 
         a_min, up_min, a_max, up_max = polygon.bounding_box
         tol = 1e-6 * max(length, abs(z_height))
@@ -624,6 +635,49 @@ class SurfaceGrid(_GridBase):
 
     # ---- mutation helpers ----
 
+    def update(self, **changes):
+        # a grid moved or reshaped is no longer the region of its wall
+        if "wall_region" not in changes and changes.keys() & {"polygon", "origin", "u_vec", "v_vec"}:
+            changes["wall_region"] = None
+        return super().update(**changes)
+
+    def follow_wall(self, dims):
+        """This grid put back in its place on its wall in `dims`, keeping its
+        resolution: the wall may have moved or changed size. A grid with no
+        wall_region is returned as is; one whose wall is gone stays where it
+        is and forgets the wall."""
+        region = self.wall_region
+        if region is None:
+            return self
+        face = dims.faces.get(region.wall_id)
+        if not isinstance(face, WallFace):
+            return self.update(wall_region=None)
+        length = float(np.hypot(face.x2 - face.x1, face.y2 - face.y1))
+        region = region.fitted(length, face.z_height)
+        return SurfaceGrid.from_wall_region(
+            p1=(face.x1, face.y1),
+            p2=(face.x2, face.y2),
+            z_height=face.z_height,
+            polygon=region.polygon,
+            normal_offset=region.normal_offset,
+            flip=region.flip,
+            wall_id=region.wall_id,
+            spacing_init=self.spacing_init,
+            num_points_init=self.num_points_init,
+            offset=self.offset,
+        )
+
+    def _extra_dict(self):
+        if self.wall_region is None:
+            return {}
+        return {"wall_region": self.wall_region.to_dict()}
+
+    def _extra_convert_fields(self, old_units, new_units):
+        if self.wall_region is None:
+            return {}
+        factor = convert_length(old_units, new_units, 1.0)
+        return {"wall_region": self.wall_region.scaled(factor)}
+
     def update_legacy(self, height=None, ref_surface=None, direction=None):
         """Keep current dimensions, update height/orientation/reference surface."""
         if self.ref_surface is None:
@@ -674,6 +728,8 @@ class SurfaceGrid(_GridBase):
     @classmethod
     def from_dict(cls, data):
         data = migrate_surface_grid_dict(data)
+        if isinstance(data.get("wall_region"), dict):
+            data = {**data, "wall_region": WallFrame.from_dict(data["wall_region"])}
         return init_from_dict(cls, data)
 
 

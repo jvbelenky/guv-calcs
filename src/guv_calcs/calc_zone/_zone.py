@@ -200,6 +200,11 @@ class CalcZone(ABC):
             f"its {what} can't be set directly"
         )
 
+    def _require_custom(self):
+        """Raise for a standard zone: for callers about to write its geometry."""
+        if self.is_standard:
+            raise self._locked("extents and height")
+
     def __setattr__(self, name, value):
         if name in _FITTED_FLAGS and self.is_standard and getattr(self, name) != value:
             raise self._locked("calculation mode")
@@ -788,6 +793,8 @@ class CalcPlane(CalcZone):
     ):
         """Create a CalcPlane on part of a wall, the outline in wall
         coordinates (along from the wall's first vertex, up from the floor).
+        The plane remembers its wall: in a room, it follows the wall when
+        the room's dimensions change, until it is moved some other way.
 
         Takes ``spacing``, ``num_points`` and ``offset`` like from_face;
         other kwargs go to the CalcPlane.
@@ -804,6 +811,7 @@ class CalcPlane(CalcZone):
             polygon=polygon,
             normal_offset=normal_offset,
             flip=flip,
+            wall_id=wall,
             spacing_init=kwargs.pop("spacing", None),
             num_points_init=kwargs.pop("num_points", None),
             offset=kwargs.pop("offset", True),
@@ -839,6 +847,8 @@ class CalcPlane(CalcZone):
         """Shift plane zone into room bounds. Returns True if changed."""
         if self.geometry is None or self.is_standard:
             return False
+        if self.geometry.wall_region is not None:
+            return False  # the room keeps it on its wall
         room_poly = room_dims.polygon
         rz = room_dims.z
 

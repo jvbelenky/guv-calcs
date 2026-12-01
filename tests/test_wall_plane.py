@@ -206,3 +206,96 @@ class TestCalcPlaneFromWallRegion:
             CalcPlane.from_wall_region("south", PENT)
         with pytest.raises(KeyError):
             CalcPlane.from_wall_region("floor", RECT)
+
+
+class TestWallRegionRemembered:
+    """A plane made on a wall keeps its place there as the room changes."""
+
+    REGION = [(1.0, 0.5), (3.0, 0.5), (3.0, 2.0), (1.0, 2.0)]
+
+    def _room(self, **kwargs):
+        from guv_calcs import Room
+        room = Room(x=6, y=4, z=2.7)
+        zone = CalcPlane.from_wall_region(
+            "north", room.dim, polygon=self.REGION, normal_offset=0.1,
+            spacing=(0.25, 0.25), zone_id="w", **kwargs,
+        )
+        room.add_calc_zone(zone)
+        return room
+
+    def _frame(self, room):
+        return wall_frame_of(room.calc_zones["w"].geometry, room.dim)
+
+    def test_the_wall_is_remembered_not_guessed(self):
+        room = self._room()
+        region = room.calc_zones["w"].geometry.wall_region
+        assert region.wall_id == "north" and region.normal_offset == 0.1
+        assert self._frame(room) == region
+
+    def test_the_plane_follows_its_wall_when_the_room_grows(self):
+        room = self._room()
+        before = room.calc_zones["w"].coords.copy()
+        room.set_dimensions(y=6)  # the north wall moves out by 2
+        after = room.calc_zones["w"].coords
+        assert np.allclose(after - before, (0, 2, 0))
+        assert self._frame(room).wall_id == "north"
+        assert tuple(room.calc_zones["w"].geometry.spacing_init) == (0.25, 0.25)
+
+    def test_a_whole_wall_plane_takes_the_walls_new_size(self):
+        from guv_calcs import Room
+        room = Room(x=6, y=4, z=2.7)
+        room.add_calc_zone(CalcPlane.from_wall_region("north", room.dim, zone_id="w"))
+        room.set_dimensions(x=8, z=3)
+        assert room.calc_zones["w"].geometry._spans == pytest.approx((8, 3))
+
+    def test_a_region_left_sticking_out_slides_back_onto_the_wall(self):
+        room = self._room()
+        room.set_dimensions(x=2.5)  # shorter than where the region ended
+        a_min, up_min, a_max, up_max = self._frame(room).polygon.bounding_box
+        assert (a_min, a_max) == pytest.approx((0.5, 2.5))
+        assert (up_min, up_max) == pytest.approx((0.5, 2.0))
+
+    def test_save_and_load_keep_the_wall(self):
+        from guv_calcs import Room
+        room = self._room(flip=True)
+        loaded = Room.from_dict(room.to_dict())
+        assert loaded.calc_zones["w"].geometry.wall_region == room.calc_zones["w"].geometry.wall_region
+        assert np.allclose(loaded.calc_zones["w"].coords, room.calc_zones["w"].coords)
+        loaded.set_dimensions(y=6)
+        assert self._frame(loaded).wall_id == "north" and self._frame(loaded).flip
+
+    def test_units_convert_the_region_with_the_plane(self):
+        room = self._room()
+        metres = room.calc_zones["w"].coords.copy()
+        room.set_units("feet")
+        region = room.calc_zones["w"].geometry.wall_region
+        assert region.normal_offset == pytest.approx(0.1 / 0.3048)
+        room.set_dimensions(y=room.dim.y + 2 / 0.3048)
+        room.set_units("meters")
+        assert np.allclose(room.calc_zones["w"].coords - metres, (0, 2, 0), atol=1e-6)
+
+    def test_a_plane_moved_some_other_way_forgets_its_wall(self):
+        room = self._room()
+        zone = room.calc_zones["w"]
+        origin = zone.geometry.origin
+        zone.geometry = zone.geometry.update(origin=(origin[0], origin[1] - 1, origin[2]))
+        assert zone.geometry.wall_region is None
+        before = zone.coords.copy()
+        room.set_dimensions(y=6)
+        assert np.allclose(zone.coords, before)
+
+    def test_resolution_changes_keep_the_wall(self):
+        room = self._room()
+        room.calc_zones["w"].set_spacing(0.5, 0.5)
+        assert room.calc_zones["w"].geometry.wall_region is not None
+
+    def test_a_wall_that_is_gone_leaves_the_plane_where_it_was(self):
+        room = self._room()
+        before = room.calc_zones["w"].coords.copy()
+        room.set_polygon([(0, 0), (6, 0), (6, 4), (3, 6), (0, 4)])  # walls renamed wall_0...
+        assert room.calc_zones["w"].geometry.wall_region is None
+        assert np.allclose(room.calc_zones["w"].coords, before)
+
+    def test_without_a_wall_id_nothing_is_remembered(self):
+        g = SurfaceGrid.from_wall_region((0, 0), (4, 0), 3.0)
+        assert g.wall_region is None and "wall_region" not in g.to_dict()

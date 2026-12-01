@@ -565,6 +565,10 @@ class Room:
     def dim(self, value: RoomDimensions):
         self._dim = value
         self._sync_standard_zones()
+        # planes made on a wall follow it
+        for zone in self.__dict__.get("calc_zones", {}).values():
+            if isinstance(zone, CalcPlane) and zone.geometry.wall_region is not None:
+                zone.geometry = zone.geometry.follow_wall(value)
 
     @property
     def is_polygon(self) -> bool:
