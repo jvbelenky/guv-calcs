@@ -132,13 +132,19 @@ def plot_plane(
         plot_values = as_image(values)
 
         if levels is not None and len(levels) > 0:
-            fields = list(level_fields) if level_fields is not None else []
-            fields = [as_image(fields[i]) if i < len(fields) and fields[i] is not None else None
-                      for i in range(len(levels))]
+            # ascending, each level with its color, name and field
+            order = np.argsort(levels)
+
+            def per_level(seq):
+                seq = [] if seq is None else list(seq)
+                return [seq[i] if i < len(seq) else None for i in order]
+
+            levels = [float(levels[i]) for i in order]
+            colors = _level_colors(levels, per_level(colors), colormap)
+            fields = [None if f is None else as_image(f) for f in per_level(level_fields)]
             _draw_contours(
-                fig, ax, plot_values, extent, levels, colors, labels, filled,
-                contour_labels, decimals, floor_color, colormap, zone.value_units,
-                fields,
+                fig, ax, plot_values, extent, levels, colors, per_level(labels), filled,
+                contour_labels, decimals, floor_color, zone.value_units, fields,
             )
         else:
             vmin = np.nanmin(values) if vmin is None else vmin
@@ -156,7 +162,10 @@ def plot_plane(
             cbar.set_label(zone.value_units, loc="center")
 
         if show_values:
-            _draw_cell_values(fig, ax, plot_values, extent, decimals, levels, colors, colormap, vmin, vmax)
+            _draw_cell_values(
+                fig, ax, plot_values, extent, decimals, levels, colors, floor_color,
+                colormap, vmin, vmax,
+            )
 
         ax.set_xlabel(u_label)
         ax.set_ylabel(v_label)
@@ -225,13 +234,11 @@ def _traced_values(values):
 
 
 def _level_colors(levels, colors, colormap):
-    """One color per level: those given, else evenly spaced along the colormap."""
+    """One color per level: the one given, else its place along the colormap."""
     n = len(levels)
     cmap = plt.get_cmap(colormap)
     defaults = [mcolors.to_hex(cmap(0.5 if n == 1 else i / (n - 1))) for i in range(n)]
-    if colors is None:
-        return defaults
-    return [c if c else defaults[i] for i, c in enumerate(list(colors)[:n])] + defaults[len(colors):]
+    return [c if c else d for c, d in zip(colors, defaults)]
 
 
 def _level_text(level, label, decimals):
@@ -239,18 +246,13 @@ def _level_text(level, label, decimals):
 
 
 def _draw_contours(fig, ax, values, extent, levels, colors, labels, filled,
-                   contour_labels, decimals, floor_color, colormap, units, fields=None):
-    """Filled bands (or lines) at `levels`, holes blank, with a banded colorbar.
+                   contour_labels, decimals, floor_color, units, fields):
+    """Filled bands (or lines) at ascending `levels`, holes blank, with a banded colorbar.
 
-    Each level is traced on its field (`fields`, in the levels' order) where it
-    has one, else on the values, and drawn over the levels below it.
+    `colors`, `labels` and `fields` hold one entry per level. Each level is
+    traced on its field where it has one, else on the values, and drawn over
+    the levels below it.
     """
-    order = np.argsort(levels)
-    levels = [float(levels[i]) for i in order]
-    colors = _level_colors(levels, None if colors is None else [list(colors)[i] if i < len(colors) else None for i in order], colormap)
-    labels = [None if labels is None or i >= len(labels) else labels[i] for i in order]
-    fields = [None if not fields or i >= len(fields) else fields[i] for i in order]
-
     holes = np.isnan(values)
     unlit = _traced_values(values)[1]
     # Contour out to the plot's edges, not just its outer cell centres: the
@@ -307,8 +309,7 @@ def _draw_contour_labels(fig, ax, paths, texts):
     sits inside the plot without covering another, so nested rings don't
     stack their labels.
     """
-    renderer = fig.canvas.get_renderer()
-    bounds = ax.get_window_extent(renderer)
+    bounds = ax.get_window_extent()
     placed = []
     for li, (path, text) in enumerate(zip(paths, texts)):
         if path is None:
@@ -322,7 +323,7 @@ def _draw_contour_labels(fig, ax, paths, texts):
                                 ha="center", va="center", zorder=3,
                                 path_effects=[patheffects.withStroke(linewidth=2.2, foreground="white")])
                 # Its extent leaves out the outline; pad it, so outlines don't touch
-                box = label.get_window_extent(renderer).padded(3)
+                box = label.get_window_extent().padded(3)
                 inside = (box.x0 > bounds.x0 and box.y0 > bounds.y0
                           and box.x1 < bounds.x1 and box.y1 < bounds.y1)
                 if inside and not any(box.overlaps(other) for other in placed):
@@ -336,7 +337,8 @@ def _darker(color):
     return (r * 0.55, g * 0.55, b * 0.55)
 
 
-def _draw_cell_values(fig, ax, values, extent, decimals, levels, colors, colormap, vmin, vmax):
+def _draw_cell_values(fig, ax, values, extent, decimals, levels, colors, floor_color,
+                      colormap, vmin, vmax):
     """Each cell's value, in black or white against its color, sized to fit the cell."""
     nv, nu = values.shape
     bbox = ax.get_position()
@@ -348,11 +350,8 @@ def _draw_cell_values(fig, ax, values, extent, decimals, levels, colors, colorma
     if size < 3:
         return
     x, y = _cell_centers(extent, values.shape)
-    if levels is not None and len(levels):
-        order = np.argsort(levels)
-        lv = [float(levels[i]) for i in order]
-        lc = _level_colors(lv, None if colors is None else [list(colors)[i] if i < len(colors) else None for i in order], colormap)
-    else:
+    contoured = levels is not None and len(levels) > 0
+    if not contoured:
         cmap = plt.get_cmap(colormap)
         lo = np.nanmin(values) if vmin is None else vmin
         hi = np.nanmax(values) if vmax is None else vmax
@@ -361,9 +360,9 @@ def _draw_cell_values(fig, ax, values, extent, decimals, levels, colors, colorma
             v = values[j, i]
             if not np.isfinite(v):
                 continue
-            if levels is not None and len(levels):
-                band = np.searchsorted(lv, v, side="right") - 1
-                rgb = mcolors.to_rgb(lc[band]) if band >= 0 else (0.93, 0.93, 0.93)
+            if contoured:
+                band = np.searchsorted(levels, v, side="right") - 1
+                rgb = mcolors.to_rgb(colors[band] if band >= 0 else floor_color)
             else:
                 rgb = cmap((v - lo) / ((hi - lo) or 1))[:3]
             dark = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2] < 0.5

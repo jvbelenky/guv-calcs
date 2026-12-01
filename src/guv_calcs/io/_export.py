@@ -64,7 +64,8 @@ def export_room_zip(
                 img_bytes = fig_to_bytes(fig)
                 if img_bytes is not None:
                     data_dict[zone.name + ".png"] = img_bytes
-                if kwargs.get("levels"):
+                levels = kwargs.get("levels")
+                if levels is not None and len(levels) > 0:
                     fig, ax = zone.plot_plane(**kwargs)
                     img_bytes = fig_to_bytes(fig)
                     if img_bytes is not None:

@@ -152,3 +152,35 @@ def test_nested_contour_labels_do_not_cover_each_other(lit_room):
     assert len(boxes) >= 3
     assert not any(a.overlaps(b) for i, a in enumerate(boxes) for b in boxes[i + 1:])
     plt.close(fig)
+
+
+def test_contours_draw_on_a_canvas_without_a_renderer(lit_room):
+    """Only Agg canvases have get_renderer; labels are placed without one."""
+    from matplotlib.backends.backend_svg import FigureCanvasSVG
+    from matplotlib.figure import Figure
+
+    zone = lit_room.calc_zones["plane"]
+    top = float(np.nanmax(zone.get_values()))
+    fig = Figure()
+    FigureCanvasSVG(fig)
+    zone.plot_plane(fig=fig, ax=fig.add_subplot(), levels=[top / 4, top / 2])
+    assert fig.axes[0].texts
+
+
+def test_cell_values_contrast_with_the_floor_color(lit_room):
+    zone = lit_room.calc_zones["plane"]
+    top = float(np.nanmax(zone.get_values()))
+    fig, ax = zone.plot_plane(
+        levels=[top / 2, top / 4], colors=["#000000", "#111111"], floor_color="#000000",
+        show_values=True, contour_labels=False,
+    )
+    assert {t.get_color() for t in ax.texts} == {"white"}
+    plt.close(fig)
+
+
+def test_export_zip_takes_levels_as_an_array(lit_room):
+    zone = lit_room.calc_zones["plane"]
+    top = float(np.nanmax(zone.get_values()))
+    data = lit_room.export_zip(include_plots=True, plot_kwargs={"plane": {"levels": np.array([top / 4, top / 2])}})
+    with zipfile.ZipFile(io.BytesIO(data)) as zf:
+        assert f"{zone.name} (contours).png" in zf.namelist()
