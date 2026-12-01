@@ -565,7 +565,7 @@ class Lamp:
 
     @property
     def update_state(self):
-        return (self.intensity_units, self.wavelength)
+        return (self.intensity_units, self.wavelength, self.spectrum)
 
     # ----------------------- IO ------------------------------------
 

@@ -121,9 +121,11 @@ def _update_managers(managers, surfaces):
     for wall, manager_surfaces in managers.items():
         for subwall, sub_surface in manager_surfaces.items():
             # Copy current total values into the manager copy's base_values
-            # so that the next pass sees updated irradiance for reflection
+            # so that the next pass sees updated irradiance for reflection,
+            # with its split by kind of light
             np.copyto(sub_surface.plane.result.base_values,
                       surfaces[subwall].plane.values)
+            sub_surface._incident = surfaces[subwall].incident_by_kind()
 
 
 class Surface:
@@ -159,6 +161,9 @@ class Surface:
         self.R = R
         self.T = T
         self.plane = plane
+        # set on the copies the interreflection passes read from: the light
+        # on the surface as of the previous pass
+        self._incident = None
 
     def __getattr__(self, name):
         """passthrough to plane attributes"""
@@ -209,10 +214,13 @@ class Surface:
     @property
     def update_state(self):
         """check if surface needs updating"""
-        arr = self.plane.values
-        if arr is None:
+        if self.plane.values is None:
             return self.plane.update_state + (None,)
-        return self.plane.update_state + (hashlib.sha1(arr.tobytes()).digest(),)
+        incident = tuple(
+            (kind, hashlib.sha1(arr.tobytes()).digest())
+            for kind, arr in self.incident_by_kind().items()
+        )
+        return self.plane.update_state + (incident,)
 
     def set_reflectance(self, R: float):
         if not (0 <= R <= 1):
@@ -260,40 +268,56 @@ class Surface:
         """(S, 3) surface point coordinates."""
         return self.plane.coords.reshape(-1, 3)
 
-    def _incident_values(self):
-        """(S,) incident irradiance per surface point, float64, with the
-        non-finite entries (a point under a lamp that sits on this surface)
-        zeroed, the way a masked sum would drop them."""
-        values = np.ma.masked_invalid(
-            np.asarray(self.plane.values, dtype="float64").reshape(-1)
-        )
-        return np.ma.filled(values, 0.0)
+    def incident_by_kind(self):
+        """{light kind: (S,) incident irradiance per surface point}, direct
+        and bounced, float64. Non-finite entries (a point under a lamp that
+        sits on this surface) are zeroed, the way a masked sum would drop
+        them. The kinds add up to the plane's values."""
+        if self._incident is not None:
+            return self._incident
+        cache = self.plane.calculator.cache
+        incident = {
+            kind: np.asarray(values, dtype="float64").reshape(-1)
+            for kind, values in cache.direct_by_kind().items()
+        }
+        for kind, values in (cache.reflected_by_kind or {}).items():
+            values = np.asarray(values, dtype="float64").reshape(-1)
+            incident[kind] = incident[kind] + values if kind in incident else values
+        return {
+            kind: np.ma.filled(np.ma.masked_invalid(values), 0.0)
+            for kind, values in incident.items()
+        }
 
     def _calculate_values(self, form_factors, zv):
-        """Reflected irradiance at each zone point: the incident irradiance
-        on each surface point times its form factor to the zone point,
-        summed over the surface, as a (*zone grid) float32 array.
+        """Reflected irradiance at each zone point, per kind of light: the
+        incident irradiance on each surface point times its form factor to
+        the zone point, summed over the surface, as {kind: (*zone grid)
+        float32 array}.
 
-        A volume zone has no angular filters, so the sum is one matrix
-        product and never materialises the (S, Z) product. A plane or point
-        zone weights each (surface point, zone point) pair by its arrival
-        angle, so the product is built and filtered in chunks of surface
-        points (see _chunk_rows).
+        The form factors and the zone's angular weights are the same for
+        every kind, so each kind costs one matrix product. A volume zone has
+        no angular filters and never materialises an (S, Z) product; a plane
+        or point zone weights each (surface point, zone point) pair by its
+        arrival angle, in chunks of surface points (see _chunk_rows).
         """
-        I_r = self._incident_values()
-        ff = form_factors.reshape(I_r.size, -1)
+        incident = self.incident_by_kind()
+        if not incident:
+            return {}
+        I_r = np.stack(list(incident.values())).astype("float32")  # (kinds, S)
+        ff = form_factors.reshape(I_r.shape[1], -1)
 
         if zv.is_volume():
-            values = I_r.astype("float32") @ ff
-            return values.reshape(*zv.num_points)
-
-        values = np.zeros(ff.shape[1], dtype="float32")
-        for rows in _chunk_rows(*ff.shape, bytes_per_entry=_VALUES_BYTES_PER_ENTRY):
-            chunk = (I_r[rows, np.newaxis] * ff[rows]).astype("float32")
-            theta, elevation, azimuth = self._zone_angles(zv, rows)
-            chunk = apply_plane_filters(chunk, theta, zv, elevation, azimuth)
-            values += np.sum(chunk, axis=0)
-        return values.reshape(*zv.num_points)
+            values = I_r @ ff
+        else:
+            values = np.zeros((I_r.shape[0], ff.shape[1]), dtype="float32")
+            for rows in _chunk_rows(*ff.shape, bytes_per_entry=_VALUES_BYTES_PER_ENTRY):
+                theta, elevation, azimuth = self._zone_angles(zv, rows)
+                weighted = apply_plane_filters(ff[rows].copy(), theta, zv, elevation, azimuth)
+                values += I_r[:, rows] @ weighted
+        return {
+            kind: values[i].reshape(*zv.num_points)
+            for i, kind in enumerate(incident)
+        }
 
     def _zone_differences(self, zv, rows=slice(None)):
         """(surface point - zone point) vectors for the given surface
@@ -385,7 +409,7 @@ class Surface:
 # facing mask and safe_h, and the running form factor with the per-corner
 # xi, eta, r and arctan2 temporaries.
 _FORM_FACTOR_BYTES_PER_ENTRY = 144
-# The float32 product, the float64 difference vectors and angle arrays.
+# The float32 weighted form factors, the float64 difference vectors and angle arrays.
 _VALUES_BYTES_PER_ENTRY = 96
 
 

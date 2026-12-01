@@ -7,6 +7,13 @@ from .geometry.occlusion import compute_transmission
 np.seterr(divide="ignore", invalid="ignore")
 
 
+def light_kind(lamp):
+    """What tells one kind of light from another: lamps that share it emit
+    the same spectrum, so their light can be tracked together through
+    reflections."""
+    return (lamp.wavelength, lamp.spectrum)
+
+
 @dataclass(frozen=True)
 class LampCacheEntry:
     base_values: np.ndarray | None
@@ -33,8 +40,11 @@ class ZoneCache:
     calc_state: tuple | None = None
     update_state: tuple | None = None
     scene_geometry_state: tuple | None = None
-    # total reflected values at the zone's points (None without reflectance)
-    reflected_values: np.ndarray | None = None
+    # each cached lamp's light_kind
+    lamp_kinds: dict = field(default_factory=dict)
+    # reflected values at the zone's points, per kind of light (None without
+    # reflectance)
+    reflected_by_kind: dict | None = None
 
     def needs_recalc(self, calc_state, lamp_id, lamp_calc_state):
         if calc_state != self.calc_state:
@@ -100,35 +110,52 @@ class ZoneCache:
             return entry.values
         return None
 
+    def direct_by_kind(self):
+        """{light kind: the direct values of the cached lamps of that kind,
+        summed}."""
+        result = {}
+        for lamp_id, entry in self.lamp_cache.items():
+            if entry.values is None:
+                continue
+            kind = self.lamp_kinds.get(lamp_id)
+            result[kind] = result[kind] + entry.values if kind in result else entry.values
+        return result
+
     def values_by_lamp(self):
         """Each cached lamp's values at every point, its share of the
         reflected light included.
 
-        Reflected light isn't tracked per lamp. At each point it is taken to
-        have the mix of the direct light there, and where no direct light
-        reaches, the mix of the zone's direct light overall. With one lamp,
-        or lamps of one kind, nothing is assumed.
+        Reflected light is tracked per kind of light (see light_kind), so a
+        lamp that is the only one of its kind gets exactly its own. Lamps of
+        the same kind share that kind's reflected light: at each point in
+        the proportions of their direct light there, and where none of it
+        reaches, in the proportions of their direct light over the zone.
         """
         direct = {
-            key: entry.values
-            for key, entry in self.lamp_cache.items()
+            lamp_id: entry.values
+            for lamp_id, entry in self.lamp_cache.items()
             if entry.values is not None
         }
-        if self.reflected_values is None or not direct:
+        if not self.reflected_by_kind or not direct:
             return direct
-        reflected = self.reflected_values.reshape(-1)
-        direct = {key: np.asarray(v, dtype=float) for key, v in direct.items()}
-        total = sum(v.reshape(-1) for v in direct.values())
-        grand = total.sum()
         result = {}
-        for key, values in direct.items():
-            overall = values.sum() / grand if grand > 0 else 1 / len(direct)
-            share = np.divide(
-                values.reshape(-1), total,
-                out=np.full(total.shape, overall), where=total > 0,
-            )
-            result[key] = values + (reflected * share).reshape(values.shape)
-        return result
+        for kind, reflected in self.reflected_by_kind.items():
+            lamps = [k for k in direct if self.lamp_kinds.get(k) == kind]
+            if not lamps:
+                continue
+            reflected = np.asarray(reflected, dtype=float).reshape(-1)
+            values = {k: np.asarray(direct[k], dtype=float) for k in lamps}
+            total = sum(v.reshape(-1) for v in values.values())
+            grand = total.sum()
+            for lamp_id, v in values.items():
+                overall = v.sum() / grand if grand > 0 else 1 / len(lamps)
+                share = np.divide(
+                    v.reshape(-1), total,
+                    out=np.full(total.shape, overall), where=total > 0,
+                )
+                result[lamp_id] = v + (reflected * share).reshape(v.shape)
+        # lamps whose kind has no reflected light keep their direct values
+        return {k: result.get(k, direct[k]) for k in direct}
 
     def by_wavelength(self, lamps, reduce=None):
         """Return {wavelength: summed values} for cached lamps, reflected
@@ -211,6 +238,7 @@ class LightingCalculator:
             calc_state=zv.calc_state,
             update_state=zv.update_state,
             scene_geometry_state=scene_geo,
+            lamp_kinds={lamp_id: light_kind(lamp) for lamp_id, lamp in lamps.items()},
         )
 
         # sum across lamp values
@@ -239,7 +267,7 @@ class LightingCalculator:
         scene_geo = self.cache.scene_geometry_state
 
         surface_cache = {}
-        total = np.zeros(zv.num_points, dtype="float32")
+        by_kind = {}
 
         for surface_id, surface in surfaces.items():
             if surface.R == 0 or surface.plane.values is None:
@@ -275,9 +303,14 @@ class LightingCalculator:
                 scene_geometry_state=scene_geo,
             )
 
-            total += (values * surface.R).reshape(*zv.num_points).astype("float32")
+            # the light of each kind is carried separately through the bounce
+            for kind, kind_values in values.items():
+                bounced = (kind_values * surface.R).astype("float32")
+                by_kind[kind] = by_kind[kind] + bounced if kind in by_kind else bounced
 
-        total = total.astype("float32")
+        total = np.zeros(zv.num_points, dtype="float32")
+        for bounced in by_kind.values():
+            total += bounced
         # update cache with new surface entries
         self.cache = ZoneCache(
             lamp_cache=self.cache.lamp_cache,
@@ -285,7 +318,8 @@ class LightingCalculator:
             calc_state=self.cache.calc_state,
             update_state=self.cache.update_state,
             scene_geometry_state=scene_geo,
-            reflected_values=total,
+            lamp_kinds=self.cache.lamp_kinds,
+            reflected_by_kind=by_kind,
         )
 
         return total

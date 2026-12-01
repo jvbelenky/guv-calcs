@@ -345,13 +345,13 @@ class TestReflectanceMemory:
         room = self._room()
         room.ref_manager.calculate_incidence(room.lamps, room.surfaces)
         ceiling = room.surfaces["ceiling"]
-        base = np.array(ceiling.plane.result.base_values, dtype="float32")
-        base[0, 0], base[3, 4] = np.inf, np.nan
-        ceiling.plane.result.base_values = base
-        assert not np.isfinite(np.asarray(ceiling.plane.values, dtype=float)).all()
+        entry = next(iter(ceiling.plane.calculator.cache.lamp_cache.values()))
+        raw = entry.values.reshape(-1)
+        raw[0], raw[7] = np.inf, np.nan
+        (kind, I_r), = ceiling.incident_by_kind().items()
+        assert np.isfinite(I_r).all() and I_r[0] == 0 and I_r[7] == 0
         zv = room.calc_zones["WholeRoomFluence"].to_view()
         ff = ceiling._calculate_coordinates(zv)
-        values = ceiling._calculate_values(ff, zv)
-        I_r = np.ma.masked_invalid(np.asarray(ceiling.plane.values, dtype="float64").ravel())
-        expected = np.ma.sum(I_r[:, None] * ff.reshape(I_r.size, -1), axis=0)
-        np.testing.assert_allclose(values.ravel(), np.ma.filled(expected, 0.0), rtol=1e-5)
+        values = ceiling._calculate_values(ff, zv)[kind]
+        expected = np.sum(I_r[:, None] * ff.reshape(I_r.size, -1), axis=0)
+        np.testing.assert_allclose(values.ravel(), expected, rtol=1e-5)

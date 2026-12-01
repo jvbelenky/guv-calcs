@@ -441,7 +441,10 @@ class Room:
             "reflectance"
         )
         OBJ_RECALC = self.calc_state.get("objects") != new_calc_state.get("objects")
-        return LAMP_RECALC or REF_RECALC or REF_UPDATE or OBJ_RECALC
+        # a lamp's kind of light (wavelength, spectrum) decides which light
+        # its share of the bounces is carried with
+        LAMP_UPDATE = self.update_state.get("lamps") != new_update_state.get("lamps")
+        return LAMP_RECALC or REF_RECALC or REF_UPDATE or OBJ_RECALC or LAMP_UPDATE
 
     # --------------------- Misc flags -----------------------
 

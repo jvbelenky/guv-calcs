@@ -38,13 +38,50 @@ def test_fluence_by_wavelength_is_the_whole_fluence(one_kind):
     assert by_wv[222] == pytest.approx(zone.values.mean(), rel=1e-5)
 
 
-def test_wavelengths_share_the_reflected_light(mixed):
-    zone = mixed.calc_zones[WHOLE_ROOM_FLUENCE]
-    by_wv = zone.calculator.cache.by_wavelength(mixed.lamps)
-    assert by_wv[222] + by_wv[254] == pytest.approx(zone.values, rel=1e-4)
-    for i, wv in enumerate((222, 254)):
-        direct = zone.lamp_cache[f"l{i}"].values
-        assert (by_wv[wv] >= direct - 1e-9).all() and by_wv[wv].sum() > direct.sum()
+def test_each_wavelength_gets_exactly_its_own_reflected_light(mixed):
+    """Light is carried through the bounces per kind: a wavelength's share in
+    a mixed room is what its lamp gives alone."""
+    for zone_id in (WHOLE_ROOM_FLUENCE, EYE_LIMITS, SKIN_LIMITS):
+        zone = mixed.calc_zones[zone_id]
+        by_wv = zone.calculator.cache.by_wavelength(mixed.lamps)
+        if zone_id == WHOLE_ROOM_FLUENCE:  # (an eye plane takes the worst view, not the sum)
+            assert by_wv[222] + by_wv[254] == pytest.approx(zone.values, rel=1e-4, abs=1e-6)
+        for i, wv in enumerate((222, 254)):
+            alone = mixed.copy()
+            alone.lamps.pop(f"l{1 - i}")
+            alone.calculate()
+            assert by_wv[wv] == pytest.approx(alone.calc_zones[zone_id].values, rel=1e-3, abs=1e-6)
+
+
+def test_surfaces_carry_each_kind_of_light(mixed):
+    for surface in mixed.surfaces.values():
+        incident = surface.incident_by_kind()
+        assert len(incident) == 2
+        total = sum(incident.values())
+        assert total == pytest.approx(np.asarray(surface.plane.values, float).reshape(-1), rel=1e-4)
+
+
+def test_lamps_of_one_kind_share_its_reflected_light():
+    room = _room(222, 222)
+    zone = room.calc_zones[WHOLE_ROOM_FLUENCE]
+    by_lamp = zone.calculator.cache.values_by_lamp()
+    assert by_lamp["l0"] + by_lamp["l1"] == pytest.approx(zone.values, rel=1e-4)
+    for lamp_id, values in by_lamp.items():
+        assert values.sum() > 1.1 * zone.lamp_cache[lamp_id].values.sum()
+    assert len(next(iter(room.surfaces.values())).incident_by_kind()) == 1
+
+
+def test_a_lamp_that_changes_wavelength_takes_its_reflected_light_along(mixed):
+    room = mixed.copy()
+    room.calculate()
+    zone = room.calc_zones[WHOLE_ROOM_FLUENCE]
+    before = zone.calculator.cache.by_wavelength(room.lamps, reduce=np.mean)
+    room.lamps["l1"].set_wavelength(265)
+    room.calculate()
+    after = zone.calculator.cache.by_wavelength(room.lamps, reduce=np.mean)
+    assert set(after) == {222, 265}
+    assert after[265] == pytest.approx(before[254], rel=1e-5)
+    assert after[222] == pytest.approx(before[222], rel=1e-5)
 
 
 def test_no_reflectance_leaves_the_direct_values(one_kind):
