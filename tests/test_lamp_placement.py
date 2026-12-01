@@ -1312,7 +1312,7 @@ class TestObstaclesAndCeiling:
         turned = Object.box(2, 1, 2.7, position=(1, 3, 0), yaw=90)
         found = obstacle_footprints([column, table, off, turned], z=2.6)
         assert len(found) == 2
-        assert sorted(found[0]) == pytest.approx(sorted([(2.5, 1.5), (3.5, 1.5), (3.5, 2.5), (2.5, 2.5)]))
+        assert np.allclose(sorted(found[0]), sorted([(2.5, 1.5), (3.5, 1.5), (3.5, 2.5), (2.5, 2.5)]))
         xs = [p[0] for p in found[1]]
         ys = [p[1] for p in found[1]]
         assert (min(xs), max(xs), min(ys), max(ys)) == pytest.approx((0.5, 1.5, 2.0, 4.0))
