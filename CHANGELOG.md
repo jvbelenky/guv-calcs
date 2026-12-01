@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
-- `LampPlacer` takes `obstacles` (footprints of what stands in the room up to the lamps' height: no lamp is placed inside one or aimed through one), `keep_out` (ceiling areas no lamp may go in) and `tile_grid` (downlights go to ceiling tile centres); `obstacle_footprints(objects, z)` and `Object.footprint()` give the footprints of a room's objects.
+- `LampPlacer` takes `obstacles` (footprints of what stands in the room up to the lamps' height: no lamp is placed inside one or aimed through one), `keep_out` (ceiling areas no lamp may go in) and `tile_grid` (downlights go to ceiling tile centres); `obstacle_footprints(objects, z)` and `Object.footprint()` give the footprints of a room's objects. `Room.place_lamp`, `place_lamps` and `aim_lamps` take the room's objects that reach lamp height as obstacles.
 - `Room.release_form_factors()` frees the cached surface→zone form factors (most of a calculated room's memory when reflectance is on) while keeping every result; the next calculation recomputes them
 - Calc planes can be built on part of any wall, with an outline drawn in wall coordinates: `SurfaceGrid.from_wall_region`, `CalcPlane.from_wall_region`; `geometry.wall_frame_of` finds the wall a vertical plane sits on and its outline there
 - ASHRAE 241 compliance check: `Room.ashrae241` inputs (saved with the room) and `room.check_ashrae241()`, with an airflow verdict (equivalent clean airflow vs. the occupants' requirement, UV from the whole-room fluence) and a UV-safety verdict against ACGIH; `check_lamps` takes an optional `standard`, overriding the room's for the TLVs

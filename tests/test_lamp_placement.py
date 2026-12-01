@@ -1316,3 +1316,41 @@ class TestObstaclesAndCeiling:
         xs = [p[0] for p in found[1]]
         ys = [p[1] for p in found[1]]
         assert (min(xs), max(xs), min(ys), max(ys)) == pytest.approx((0.5, 1.5, 2.0, 4.0))
+
+
+class TestRoomPlacesAroundObjects:
+    """Room.place_lamp treats the objects that reach the lamps as obstacles."""
+
+    def _room(self, height):
+        from guv_calcs import Room, Object
+        room = Room(x=4, y=4, z=2.7)
+        room.add_object(Object.box(1.5, 1.5, height, position=(2, 2, 0)))
+        return room
+
+    def test_downlight_keeps_out_of_a_full_height_object(self):
+        room = self._room(2.7).place_lamp("aerolamp", mode="downlight")
+        lamp = next(iter(room.lamps.values()))
+        assert not (1.25 <= lamp.x <= 2.75 and 1.25 <= lamp.y <= 2.75)
+
+    def test_a_low_object_is_no_obstacle(self):
+        room = self._room(1.0).place_lamp("aerolamp", mode="downlight")
+        lamp = next(iter(room.lamps.values()))
+        assert (lamp.x, lamp.y) == pytest.approx((2, 2), abs=0.05)
+
+    def test_place_lamps_keeps_out_too(self):
+        from guv_calcs import Lamp
+        lamps = [Lamp.from_keyword("aerolamp", lamp_id=f"l{i}") for i in range(2)]
+        room = self._room(2.7).place_lamps({"downlight": lamps})
+        assert len(room.lamps) == 2
+        for lamp in room.lamps.values():
+            assert not (1.25 <= lamp.x <= 2.75 and 1.25 <= lamp.y <= 2.75)
+
+
+def test_cached_edge_spot_allows_for_the_wall_offset():
+    """A wall whose mounting line (wall_offset in) is taken is no wall for a lamp."""
+    strip = [(0, 0.2), (6, 0.2), (6, 0.6), (0, 0.6)]  # along the south wall, just off it
+    placer = LampPlacer(Polygon2D.rectangle(6, 4), z=2.7, obstacles=[strip])
+    for _ in range(4):
+        r = placer._cached_place_edge(0.3)
+        assert not (0.2 <= r.y <= 0.6)
+        placer._existing.append((r.x, r.y))

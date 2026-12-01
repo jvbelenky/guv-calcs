@@ -77,8 +77,10 @@ class _PlacementArea:
 
     `obstacles` (footprints that reach the lamps' height) block both placement
     and sightlines; `keep_out` areas (on the ceiling) block placement only.
-    Room edges come first in `edges`, so room edge indices stay valid, and
-    `wall_edges` are the edges a lamp can be mounted on.
+    `edges` are everything a sightline can't cross: the room's edges first,
+    so room edge indices stay valid, then the obstacles'. `wall_edges` are the
+    room's alone (the edges a lamp can be mounted on), and `edge_normals`
+    belong to those.
     """
 
     def __init__(self, polygon: Polygon2D, obstacles=(), keep_out=()):
@@ -112,17 +114,19 @@ class _PlacementArea:
         return mask
 
 
+# The placement functions take a bare Polygon2D (an empty room) or a
+# _PlacementArea; these read what only the area has.
+
 def _room_polygon(polygon) -> Polygon2D:
-    return getattr(polygon, "room_polygon", polygon)
+    return polygon.room_polygon if isinstance(polygon, _PlacementArea) else polygon
 
 
 def _wall_edges(polygon):
-    return getattr(polygon, "wall_edges", polygon.edges)
+    return polygon.wall_edges if isinstance(polygon, _PlacementArea) else polygon.edges
 
 
 def _is_blocked(polygon, point) -> bool:
-    blocked = getattr(polygon, "blocked", None)
-    return bool(blocked and blocked(point[0], point[1]))
+    return isinstance(polygon, _PlacementArea) and polygon.blocked(point[0], point[1])
 
 
 def obstacle_footprints(objects, z: float, tol: float = 1e-6) -> list[list[tuple[float, float]]]:
@@ -238,7 +242,7 @@ class LampPlacer:
             tile grid; downlights go to tile centres.
         """
         self.polygon = polygon
-        self.area = _PlacementArea(polygon, obstacles or (), keep_out or ()) if (obstacles or keep_out) else polygon
+        self.area = _PlacementArea(polygon, obstacles or (), keep_out or ())
         self.tile_grid = tuple(tile_grid) if tile_grid else None
         self.z = z
         self.units = LengthUnits.from_any(units)
@@ -510,15 +514,16 @@ class LampPlacer:
             self._corner_cache = _rank_corners_by_visibility(self.area)
         return self._corner_cache
 
-    def _get_edge_cache(self) -> dict:
-        """Return cached edge ranking + best positions, computing on first call."""
-        if self._edge_cache is None:
+    def _get_edge_cache(self, wall_offset: float = 0.0) -> dict:
+        """Return cached edge ranking + best positions for lamps `wall_offset`
+        off the wall, computing on first call."""
+        if self._edge_cache is None or self._edge_cache["wall_offset"] != wall_offset:
             edge_centers = get_edge_centers(self.area)
             scored = []
             best_positions = {}
             for _, (mx, my, edge_idx) in enumerate(edge_centers):
                 mid_sight = _calculate_sightline_distance((mx, my), edge_idx, self.area)
-                best_pos, best_sight = _best_position_on_edge(edge_idx, self.area)
+                best_pos, best_sight = _best_position_on_edge(edge_idx, self.area, wall_offset=wall_offset)
                 if best_sight < 0:
                     continue  # nowhere on this wall is free
                 scored.append((edge_idx, mid_sight, best_sight))
@@ -528,6 +533,7 @@ class LampPlacer:
                 "ranked": [s[0] for s in scored],
                 "best_positions": best_positions,
                 "edge_centers": edge_centers,
+                "wall_offset": wall_offset,
             }
         return self._edge_cache
 
@@ -614,7 +620,7 @@ class LampPlacer:
 
     def _cached_place_edge(self, wall_clearance: float) -> PlacementResult:
         """Edge placement using cached ranking + best positions."""
-        cache = self._get_edge_cache()
+        cache = self._get_edge_cache(wall_clearance)
         ranked = cache["ranked"]
         best_positions = cache["best_positions"]
         edge_centers = cache["edge_centers"]
@@ -1214,7 +1220,7 @@ def _corner_position(corner, polygon, wall_offset: float, scale: float = 1.0) ->
 
 def _corner_usable(corner, polygon, wall_offset: float) -> bool:
     """False when an obstacle or keep-out area takes the corner's spot."""
-    if not hasattr(polygon, "blocked"):
+    if not isinstance(polygon, _PlacementArea):
         return True
     inward = _get_corner_inward_direction(corner, polygon)
     return not _is_blocked(polygon, corner) and not _is_blocked(polygon, _offset_inward(corner, inward, offset=wall_offset))
@@ -1472,7 +1478,7 @@ def _calculate_sightline_distance(
 
 def _usable_edges(ranked: list[int], polygon, wall_offset: float = 0.0) -> list[int]:
     """The ranked walls with a free spot for a lamp (all of them when none has one)."""
-    if not hasattr(polygon, "blocked"):
+    if not isinstance(polygon, _PlacementArea):
         return ranked
     usable = [i for i in ranked if _best_position_on_edge(i, polygon, wall_offset=wall_offset)[1] >= 0]
     return usable or ranked

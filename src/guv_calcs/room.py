@@ -4,7 +4,7 @@ from math import prod
 import numpy as np
 from collections.abc import Iterable
 from matplotlib import colormaps
-from .lamp import Lamp, LampPlacer
+from .lamp import Lamp, LampPlacer, obstacle_footprints
 from .calc_zone import CalcPlane, CalcPoint, CalcVol, CalcZone
 from .room_plotter import RoomPlotter
 from .geometry import RoomDimensions
@@ -658,7 +658,7 @@ class Room:
         """Position lamps using the specified placement mode."""
         offset = convert_length(LengthUnits.METERS, self.dim.units, 0.1, sigfigs=2)
         existing = [(l.position[0], l.position[1]) for l in self.lamps.values()]
-        placer = LampPlacer.for_dims(self.dim, existing=existing)
+        placer = self._lamp_placer(existing)
 
         for lamp in Lamp.resolve(*args):
             # Convert units before placement so bbox nudge sees correct dimensions
@@ -667,6 +667,13 @@ class Room:
             placer.place_lamp(lamp, mode=mode, tilt=tilt, max_tilt=max_tilt, offset=offset)
             self.add_lamp(lamp, on_collision=on_collision)
         return self
+
+    def _lamp_placer(self, existing=None) -> LampPlacer:
+        """A placer for this room that keeps lamps out of, and from aiming
+        through, the objects that reach up to where lamps hang."""
+        lamp_z = self.dim.z - convert_length(LengthUnits.METERS, self.dim.units, 0.1)
+        obstacles = obstacle_footprints(self.objects.values(), lamp_z)
+        return LampPlacer.for_dims(self.dim, existing=existing, obstacles=obstacles)
 
     def place_lamps(self, lamps_by_mode, *, on_collision=None, tilt=None, max_tilt=None):
         """Position multiple lamps using mixed placement modes.
@@ -679,7 +686,7 @@ class Room:
             max_tilt: Maximum allowed tilt angle in degrees
         """
         existing = [(l.position[0], l.position[1]) for l in self.lamps.values()]
-        placer = LampPlacer.for_dims(self.dim, existing=existing)
+        placer = self._lamp_placer(existing)
 
         resolved = {}
         for mode, lamps in lamps_by_mode.items():
@@ -706,7 +713,7 @@ class Room:
             lamp_ids: List of lamp IDs to aim. None = all lamps.
         """
         lamps = [self.lamps[lid] for lid in lamp_ids] if lamp_ids else list(self.lamps.values())
-        placer = LampPlacer.for_dims(self.dim)
+        placer = self._lamp_placer()
         placer.aim_lamps(lamps, aim_mode, target=target, direction=direction)
         return self
 
