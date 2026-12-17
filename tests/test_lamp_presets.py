@@ -62,3 +62,12 @@ def test_wall_fixture_housing_sits_flat_on_the_wall():
     assert extents[0] == pytest.approx(0.189, abs=0.01)  # depth off the x wall
     assert extents[1] == pytest.approx(0.886, abs=0.01)  # along the wall
     assert extents[2] == pytest.approx(0.117, abs=0.01)  # vertical
+
+
+def test_save_with_renamed_preset_key_loads_under_the_new_key():
+    lamp = Lamp.from_keyword("nukit_torch_v1")
+    data = lamp.to_dict()
+    data["preset_id"] = "nukit_torch"  # as saved before the rename
+    assert Lamp.from_dict(data).preset_id == "nukit_torch_v1"
+    data["preset_id"] = "custom"
+    assert Lamp.from_dict(data).preset_id == "custom"

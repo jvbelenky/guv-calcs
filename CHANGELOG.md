@@ -10,6 +10,7 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 - The NuKit Torch preset is now `nukit_torch_v1`; `nukit_torch` still resolves to it
+- A saved lamp whose preset was renamed since (its old key now an alias) loads with the preset's current key
 
 ## [0.11.0] - 2026-12-01
 

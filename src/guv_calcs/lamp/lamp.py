@@ -377,13 +377,17 @@ class Lamp:
         if lamp.preset_id is None and lamp.ies is not None:
             lamp.preset_id = identify_preset(lamp)
 
+        config = None
+        if lamp.preset_id is not None:
+            try:
+                # A preset renamed since the save (its old key is an alias) gets its current key
+                lamp.preset_id, config = resolve_keyword(lamp.preset_id)
+            except KeyError:
+                pass
+
         # Saves that name a preset but carry no photometry (hand-edited or
         # written by another tool) reload it from the bundled preset
         if lamp.preset_id is not None and lamp.ies is None:
-            try:
-                _, config = resolve_keyword(lamp.preset_id)
-            except KeyError:
-                config = None
             if config is not None:
                 ies_source, spectrum_source = cls._preset_sources(
                     config, wavelength=data.get("wavelength"), guv_type=data.get("guv_type"))
