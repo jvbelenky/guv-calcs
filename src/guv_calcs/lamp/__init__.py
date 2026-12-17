@@ -27,6 +27,7 @@ from .lamp_configs import (
     LAMP_CONFIGS,
     resolve_keyword,
     get_valid_keys,
+    is_legacy,
     get_config,
 )
 from .spectrum import Spectrum, sum_spectrum, log_interp
@@ -69,6 +70,7 @@ __all__ = [
     "LAMP_CONFIGS",
     "resolve_keyword",
     "get_valid_keys",
+    "is_legacy",
     "get_config",
     # Spectrum
     "Spectrum",

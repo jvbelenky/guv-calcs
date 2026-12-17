@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+- Presets for the Far UV Technologies Krypton-11 and Krypton-36 (222 nm, LightLab International Allentown data; spectra read from the reports' vector plots and checked against their tabulated band totals), and the AiriA Cirrus AA-C-100, AA-C-200, AA-C-350, AA-C-1400 and AA-C-2300 (254 nm upper-room wall fixtures, Intertek data, beaming horizontally)
+- `is_legacy(key)` and a `legacy` flag on presets kept only for retired products (Beacon v1, NuKit Torch v1)
+
+### Changed
+- The NuKit Torch preset is now `nukit_torch_v1`; `nukit_torch` still resolves to it
+
 ## [0.11.0] - 2026-12-01
 
 ### Added

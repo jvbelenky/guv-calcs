@@ -19,10 +19,93 @@ LAMP_CONFIGS = {
             "housing_height": 0.076,
         },
     },
+    # AiriA Cirrus wall fixtures beam horizontally: housing_height is the depth
+    # off the wall, housing_width runs along it, housing_length is vertical.
+    "airia_aa_c_100": {
+        "ies_file": "airia_aa_c_100.ies",
+        "aliases": ["aa-c-100", "cirrus_aa-c-100"],
+        "guv_type": "lphg",
+        "peak_wavelength": 254,
+        "photometric_axis": "horizontal_0",
+        "placement": {
+            "mode": "horizontal",
+            "angle": 0,
+        },
+        "fixture": {
+            "housing_width": 0.362,
+            "housing_length": 0.117,
+            "housing_height": 0.189,
+        },
+    },
+    "airia_aa_c_200": {
+        "ies_file": "airia_aa_c_200.ies",
+        "aliases": ["aa-c-200", "cirrus_aa-c-200"],
+        "guv_type": "lphg",
+        "peak_wavelength": 254,
+        "photometric_axis": "horizontal_0",
+        "placement": {
+            "mode": "horizontal",
+            "angle": 0,
+        },
+        "fixture": {
+            "housing_width": 0.591,
+            "housing_length": 0.117,
+            "housing_height": 0.189,
+        },
+    },
+    "airia_aa_c_350": {
+        "ies_file": "airia_aa_c_350.ies",
+        "aliases": ["aa-c-350", "cirrus_aa-c-350"],
+        "guv_type": "lphg",
+        "peak_wavelength": 254,
+        "photometric_axis": "horizontal_0",
+        "placement": {
+            "mode": "horizontal",
+            "angle": 0,
+        },
+        "fixture": {
+            "housing_width": 0.886,
+            "housing_length": 0.117,
+            "housing_height": 0.189,
+        },
+    },
+    "airia_aa_c_1400": {
+        "ies_file": "airia_aa_c_1400.ies",
+        "aliases": ["aa-c-1400", "ai-c-1400", "cirrus_aa-c-1400"],
+        "guv_type": "lphg",
+        "peak_wavelength": 254,
+        "photometric_axis": "horizontal_0",
+        "placement": {
+            "mode": "horizontal",
+            "angle": 0,
+        },
+        "fixture": {
+            "housing_width": 0.591,
+            "housing_length": 0.153,
+            "housing_height": 0.504,
+        },
+    },
+    "airia_aa_c_2300": {
+        "ies_file": "airia_aa_c_2300.ies",
+        "aliases": ["aa-c-2300", "ai-c-2300", "cirrus_aa-c-2300"],
+        "guv_type": "lphg",
+        "peak_wavelength": 254,
+        "photometric_axis": "horizontal_0",
+        "placement": {
+            "mode": "horizontal",
+            "angle": 0,
+        },
+        "fixture": {
+            "housing_width": 0.886,
+            "housing_length": 0.153,
+            "housing_height": 0.504,
+        },
+    },
     "beacon": {
         "ies_file": "beacon.ies",
         "spectrum_file": "beacon.csv",
-        "aliases": [],
+        "aliases": ["beacon_v1"],
+        "legacy": True,
         "guv_type": "krcl",
         "peak_wavelength": 222,
         "placement": {
@@ -34,6 +117,28 @@ LAMP_CONFIGS = {
             "housing_width": 0.12,
             "housing_length": 0.12,
             "housing_height": 0.08,
+        },
+    },
+    "faruv_krypton_11": {
+        "ies_file": "faruv_krypton_11.ies",
+        "spectrum_file": "faruv_krypton_11.csv",
+        "aliases": ["krypton-11", "krypton_11_r", "k-11"],
+        "guv_type": "krcl",
+        "peak_wavelength": 222,
+        "placement": {
+            "mode": "downlight",
+            "angle": 0,
+        },
+    },
+    "faruv_krypton_36": {
+        "ies_file": "faruv_krypton_36.ies",
+        "spectrum_file": "faruv_krypton_36.csv",
+        "aliases": ["krypton-36", "krypton_36_r", "k-36"],
+        "guv_type": "krcl",
+        "peak_wavelength": 222,
+        "placement": {
+            "mode": "downlight",
+            "angle": 0,
         },
     },
     "lumenizer_zone": {
@@ -69,10 +174,11 @@ LAMP_CONFIGS = {
             "housing_height": 0.045,
         },
     },
-    "nukit_torch": {
-        "ies_file": "nukit_torch.ies",
-        "spectrum_file": "nukit_torch.csv",
-        "aliases": ["torch"],
+    "nukit_torch_v1": {
+        "ies_file": "nukit_torch_v1.ies",
+        "spectrum_file": "nukit_torch_v1.csv",
+        "aliases": ["nukit_torch", "torch", "torch_v1"],
+        "legacy": True,
         # "guv_type": "krcl",
         "peak_wavelength": 222,
         "placement": {
@@ -224,6 +330,12 @@ def resolve_keyword(token: str) -> tuple[str, dict]:
 def get_valid_keys() -> list[str]:
     """Return list of valid canonical lamp keys."""
     return list(LAMP_CONFIGS.keys())
+
+
+def is_legacy(key: str) -> bool:
+    """True for a preset kept only so old work still loads (a retired product)."""
+    _, config = resolve_keyword(key)
+    return bool(config.get("legacy", False))
 
 
 def get_config(key: str) -> dict:
