@@ -174,6 +174,21 @@ LAMP_CONFIGS = {
             "housing_height": 0.045,
         },
     },
+    "nukit_torch_go": {
+        "ies_file": "nukit_torch_go.ies",
+        "spectrum_file": "nukit_torch_go.csv",
+        "aliases": ["torch_go", "nukit_torch_go_r01"],
+        "guv_type": "krcl",
+        "peak_wavelength": 222,
+        "placement": {
+            "angle": 0,
+        },
+        "fixture": {
+            "housing_width": 0.05,
+            "housing_length": 0.05,
+            "housing_height": 0.164,
+        },
+    },
     "nukit_torch_v1": {
         "ies_file": "nukit_torch_v1.ies",
         "spectrum_file": "nukit_torch_v1.csv",
