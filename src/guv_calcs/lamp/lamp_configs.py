@@ -181,6 +181,7 @@ LAMP_CONFIGS = {
         "guv_type": "krcl",
         "peak_wavelength": 222,
         "placement": {
+            "mode": "floor",
             "angle": 0,
         },
         "fixture": {
@@ -197,8 +198,7 @@ LAMP_CONFIGS = {
         # "guv_type": "krcl",
         "peak_wavelength": 222,
         "placement": {
-            # "mode": "corner",
-            # "max_tilt": 45,
+            "mode": "floor",
             "angle": 0,
         },
         "fixture": {

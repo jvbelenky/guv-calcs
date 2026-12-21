@@ -11,7 +11,7 @@ from .lamp_configs import resolve_keyword
 
 # Placement order: corners most constrained (finite convex vertices), edges next
 # (perimeter-bound), downlights most flexible (any interior point).
-_MODE_ORDER = ("corner", "edge", "horizontal", "downlight")
+_MODE_ORDER = ("corner", "edge", "horizontal", "downlight", "floor")
 
 _VALID_MODES = set(_MODE_ORDER)
 
@@ -297,7 +297,7 @@ class LampPlacer:
 
         Args:
             lamp: Lamp object (read for config/fixture info, not mutated)
-            mode: Placement mode ("downlight", "corner", "edge", "horizontal").
+            mode: Placement mode ("downlight", "corner", "edge", "horizontal", "floor").
                 If None, uses the lamp's config default or "downlight".
             tilt: Force exact tilt angle in degrees (0=down, 90=horizontal)
             max_tilt: Maximum allowed tilt angle in degrees. If None, uses the
@@ -348,7 +348,7 @@ class LampPlacer:
                 raise ValueError(f"Indexed placement not supported for mode '{mode}'")
         else:
             idx = len(self._existing) + 1
-            if mode == "downlight":
+            if mode in ("downlight", "floor"):
                 result = self._place_downlight(idx)
             elif mode == "corner":
                 result = self._place_corner(idx, beam_angle=beam_angle, wall_offset=wall_clearance)
@@ -358,8 +358,7 @@ class LampPlacer:
                 raise ValueError(f"invalid lamp placement mode {mode}")
 
         # Fill 3D fields
-        result.z = self.z - offset
-        result.aimz = result.z if mode == "horizontal" else 0.0
+        result.z, result.aimz = self._heights(lamp, mode, offset)
         result.angle = fixture_angle
 
         if mode in ("corner", "edge"):
@@ -430,6 +429,32 @@ class LampPlacer:
             if hi[2] > 0:
                 return max(hi[2] + FIXTURE_MARGIN_M * m, WALL_OFFSET_M * m)
         return CEILING_OFFSET_M * m
+
+    @staticmethod
+    def floor_offset(lamp) -> float:
+        """Height above the floor of a lamp standing on it, aimed up: the housing's extent behind the emitter.
+
+        In the lamp's units; 10 cm when the housing has no extent behind the emitter.
+        """
+        m = _lamp_per_meter(lamp)
+        fixture = getattr(lamp, "fixture", None)
+        if fixture is not None and fixture.has_dimensions:
+            _, hi = _housing_bounds(lamp)
+            if hi[2] > 0:
+                return hi[2]
+        return CEILING_OFFSET_M * m
+
+    def _heights(self, lamp, mode: str, offset: float) -> tuple[float, float]:
+        """The lamp's height and its aim height for a placement mode.
+
+        A floor lamp stands on the floor aiming straight up at the ceiling; an
+        upper-room (horizontal) lamp aims level; the rest hang below the ceiling
+        aiming down at the floor.
+        """
+        if mode == "floor":
+            return self.floor_offset(lamp), self.z
+        z = self.z - offset
+        return z, (z if mode == "horizontal" else 0.0)
 
     @staticmethod
     def wall_clearance(lamp) -> float:
@@ -668,7 +693,7 @@ class LampPlacer:
             pass
         offset = self.ceiling_offset(lamp)
 
-        if mode == "downlight":
+        if mode in ("downlight", "floor"):
             result = self._cached_place_downlight()
         elif mode == "corner":
             wall_clearance = self.wall_clearance(lamp)
@@ -680,8 +705,7 @@ class LampPlacer:
         else:
             raise ValueError(f"invalid lamp placement mode {mode}")
 
-        result.z = self.z - offset
-        result.aimz = result.z if mode == "horizontal" else 0.0
+        result.z, result.aimz = self._heights(lamp, mode, offset)
         result.angle = config_angle
 
         if mode in ("corner", "edge"):
@@ -724,7 +748,7 @@ class LampPlacer:
 
         Args:
             lamps_by_mode: {mode: [lamps]} dict grouping lamps by placement mode.
-                Valid modes: "corner", "edge", "horizontal", "downlight".
+                Valid modes: "corner", "edge", "horizontal", "downlight", "floor".
             tilt: Force exact tilt angle in degrees (applied to corner/edge modes)
             max_tilt: Maximum allowed tilt angle in degrees
 

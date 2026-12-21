@@ -2,6 +2,7 @@
 
 import pytest
 import numpy as np
+from guv_calcs import Lamp, Room
 from guv_calcs.geometry import Polygon2D
 from guv_calcs.lamp.lamp_placement import (
     # Geometry utilities
@@ -1146,7 +1147,7 @@ class TestSetHeight:
 
     def test_mode_order_constant(self):
         """_MODE_ORDER has expected values."""
-        assert _MODE_ORDER == ("corner", "edge", "horizontal", "downlight")
+        assert _MODE_ORDER == ("corner", "edge", "horizontal", "downlight", "floor")
 
 
 class TestPlacementWithLayout:
@@ -1354,3 +1355,37 @@ def test_cached_edge_spot_allows_for_the_wall_offset():
         r = placer._cached_place_edge(0.3)
         assert not (0.2 <= r.y <= 0.6)
         placer._existing.append((r.x, r.y))
+
+
+class TestFloorPlacement:
+    """A floor lamp stands on the floor, at its housing's height, aimed straight up."""
+
+    def test_floor_is_a_mode(self):
+        assert "floor" in _MODE_ORDER
+
+    def test_torches_default_to_the_floor(self):
+        for key in ("nukit_torch_go", "nukit_torch_v1"):
+            room = Room(x=4, y=3, z=2.7)
+            lamp = Lamp.from_keyword(key)
+            room.place_lamp(lamp)
+            x, y, z = lamp.position
+            assert z == pytest.approx(LampPlacer.floor_offset(lamp))
+            assert 0 < z < 0.2
+            assert tuple(lamp.aim_point) == pytest.approx((x, y, 2.7))
+
+    def test_floor_height_is_the_housing_behind_the_emitter(self):
+        lamp = Lamp.from_keyword("nukit_torch_go")
+        assert LampPlacer.floor_offset(lamp) == pytest.approx(0.1385, abs=1e-3)
+
+    def test_lamp_without_housing_stands_10cm_up(self):
+        lamp = Lamp(lamp_id="bare", filedata=None)
+        result = LampPlacer.for_room(x=4, y=4, z=3).get_placement(lamp, mode="floor")
+        assert result.z == pytest.approx(0.1)
+        assert (result.aimx, result.aimy, result.aimz) == pytest.approx((result.x, result.y, 3))
+
+    def test_floor_lamps_spread_out_in_a_batch(self):
+        lamps = [Lamp(lamp_id=f"f{i}", filedata=None) for i in range(2)]
+        results = LampPlacer.for_room(x=6, y=4, z=3).get_layout({"floor": lamps})
+        a, b = results["f0"], results["f1"]
+        assert (a.x, a.y) != pytest.approx((b.x, b.y))
+        assert a.z == pytest.approx(0.1) and a.aimz == pytest.approx(3)
