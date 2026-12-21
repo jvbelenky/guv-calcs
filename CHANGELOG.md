@@ -13,6 +13,8 @@ All notable changes to this project will be documented in this file.
 ### Changed
 - The NuKit Torch preset is now `nukit_torch_v1`; `nukit_torch` still resolves to it
 - A saved lamp whose preset was renamed since (its old key now an alias) loads with the preset's current key
+- Efficacy: every population is modelled with a resistant tail. A record with no tail reported was cut short, not evidence of f = 0, so it takes its species and medium's measured tail: the mean measured `% resistant`, and k2 = its own k1 times the measured k2/k1 ratio. The table gains `k2 (model) [cm2/mJ]` and `resistant fraction (model)` (`resolve_tails`), which every calculation now uses; the reported columns are unchanged. A missing k2 no longer counts as 0, which made the resistant pool immune to any wavelength without a measured tail: 254 nm added to 222 nm never shortened coronavirus or influenza times
+- Multi-wavelength `eACH_UV` shares the mean resistant fraction across wavelengths, as `survival_fraction` does, so it equals the survival curve's initial slope
 
 ## [0.11.0] - 2026-12-01
 

@@ -7,14 +7,14 @@ import pandas as pd
 
 from ..io import get_full_disinfection_table
 from .constants import (
+    COL_F_MODEL,
     COL_K1,
-    COL_K2,
+    COL_K2_MODEL,
     COL_MEDIUM,
-    COL_RESISTANT,
     COL_SPECIES,
     COL_WAVELENGTH,
 )
-from ._kinetics import parse_resistant
+from ._kinetics import resolve_tails
 from .math import eACH_UV
 
 
@@ -112,8 +112,8 @@ def compute_average_single(
         fluence_val = fluence
 
     k1_mean = df[COL_K1].mean()
-    k2_mean = df[COL_K2].fillna(0).mean()
-    f_mean = df[COL_RESISTANT].apply(parse_resistant).mean()
+    k2_mean = df[COL_K2_MODEL].mean()
+    f_mean = df[COL_F_MODEL].mean()
 
     if func_name in ("cadr_lps",):
         if volume_m3 is None:
@@ -149,8 +149,8 @@ def compute_average_multiwavelength(
             raise ValueError(f"No data available for wavelength {wv} nm")
 
         k1_list.append(wv_df[COL_K1].mean())
-        k2_list.append(wv_df[COL_K2].fillna(0).mean())
-        f_list.append(wv_df[COL_RESISTANT].apply(parse_resistant).mean())
+        k2_list.append(wv_df[COL_K2_MODEL].mean())
+        f_list.append(wv_df[COL_F_MODEL].mean())
 
     if func_name in ("cadr_lps",):
         if volume_m3 is None:
@@ -173,7 +173,7 @@ def each_uv_range(
     Rows match on species, medium, and wavelength rounded to the nearest nm.
     Returns (ranges, missing); missing lists wavelengths with no matching rows.
     """
-    df = get_full_disinfection_table()
+    df = resolve_tails(get_full_disinfection_table())
     df = df[(df[COL_SPECIES] == species) & (df[COL_MEDIUM] == medium)]
     rounded = df[COL_WAVELENGTH].round()
     ranges, missing = {}, []
@@ -183,8 +183,8 @@ def each_uv_range(
             missing.append(wv)
             continue
         vals = [
-            eACH_UV(irrad, k1, 0 if pd.isna(k2) else k2, parse_resistant(res))
-            for k1, k2, res in zip(rows[COL_K1], rows[COL_K2], rows[COL_RESISTANT])
+            eACH_UV(irrad, k1, k2, f)
+            for k1, k2, f in zip(rows[COL_K1], rows[COL_K2_MODEL], rows[COL_F_MODEL])
         ]
         ranges[wv] = (min(vals), float(np.median(vals)), max(vals))
     return ranges, missing

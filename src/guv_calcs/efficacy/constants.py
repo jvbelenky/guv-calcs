@@ -20,6 +20,11 @@ COL_CONDITION = "Condition"
 COL_REFERENCE = "Reference"
 COL_LINK = "Link"
 
+# Model columns (computed at load): the resistant tail as used in calculations.
+# Records with no tail reported take their species/medium's measured tail; see resolve_tails.
+COL_K2_MODEL = "k2 (model) [cm2/mJ]"
+COL_F_MODEL = "resistant fraction (model)"
+
 # Computed column names
 COL_EACH = "eACH-UV"
 COL_CADR_LPS = "CADR-UV [lps]"
