@@ -14,7 +14,7 @@ from .constants import (
     COL_SPECIES,
     COL_WAVELENGTH,
 )
-from ._kinetics import parse_resistant
+from ._kinetics import mean_k2, parse_resistant
 from .math import eACH_UV
 
 
@@ -149,7 +149,7 @@ def compute_average_multiwavelength(
             raise ValueError(f"No data available for wavelength {wv} nm")
 
         k1_list.append(wv_df[COL_K1].mean())
-        k2_list.append(wv_df[COL_K2].fillna(0).mean())
+        k2_list.append(mean_k2(wv_df))
         f_list.append(wv_df[COL_RESISTANT].apply(parse_resistant).mean())
 
     if func_name in ("cadr_lps",):

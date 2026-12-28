@@ -36,7 +36,7 @@ from .utils import (
     is_time_column,
 )
 from .math import seconds_to_S, survival_fraction
-from ._kinetics import parse_resistant
+from ._kinetics import mean_k2, parse_resistant
 
 __all__ = ["plot_swarm", "plot_survival", "plot_wavelength"]
 
@@ -1069,11 +1069,6 @@ def plot_survival(
                     missing_wv = True
                     break
 
-                k2_vals = (
-                    wv_df[COL_K2].fillna(0).values
-                    if COL_K2 in wv_df.columns
-                    else np.zeros(len(k1_vals))
-                )
                 f_vals = (
                     wv_df[COL_RESISTANT].apply(parse_resistant).values
                     if COL_RESISTANT in wv_df.columns
@@ -1082,7 +1077,7 @@ def plot_survival(
 
                 irrad_list.append(fluence_dict[wv])
                 k1_list.append(np.mean(k1_vals))
-                k2_list.append(np.mean(k2_vals))
+                k2_list.append(mean_k2(wv_df) if COL_K2 in wv_df.columns else np.mean(k1_vals))
                 f_list.append(np.mean(f_vals))
                 k1_sem_list.append(
                     np.std(k1_vals, ddof=1) / np.sqrt(len(k1_vals))

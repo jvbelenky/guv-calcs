@@ -14,6 +14,9 @@ All notable changes to this project will be documented in this file.
 - The NuKit Torch preset is now `nukit_torch_v1`; `nukit_torch` still resolves to it
 - A saved lamp whose preset was renamed since (its old key now an alias) loads with the preset's current key
 
+### Fixed
+- Efficacy with more than one wavelength: a record with no k2 reported no longer counts as k2 = 0, which made the resistant pool immune to that wavelength. Adding 254 nm to 222 nm now shortens coronavirus and influenza times at 3–4 logs instead of leaving them unchanged at any 254 nm level. A missing k2 now means the record's population decays at its own k1; a wavelength where no record measured a tail uses its mean k1 for the pool. Single-wavelength results and eACH-UV are unchanged
+
 ## [0.11.0] - 2026-12-01
 
 ### Added

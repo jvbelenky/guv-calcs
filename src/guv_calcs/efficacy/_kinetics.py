@@ -19,11 +19,27 @@ def parse_resistant(val) -> float:
 
 
 def extract_kinetic_params(row) -> dict:
-    """Extract k1, k2, f from a DataFrame row. NaN -> 0.0."""
+    """Extract k1, k2, f from a DataFrame row. NaN k1/f -> 0.0; NaN k2 -> k1.
+
+    A record with no k2 measured no tail: its whole population decays at k1. Counting
+    k2 as 0 would make a resistant pool (from another wavelength's record) immune here.
+    """
     k1 = row[COL_K1] if pd.notna(row[COL_K1]) else 0.0
-    k2 = row[COL_K2] if pd.notna(row[COL_K2]) else 0.0
+    k2 = row[COL_K2] if pd.notna(row[COL_K2]) else k1
     f = parse_resistant(row[COL_RESISTANT])
     return {"k1": k1, "k2": k2, "f": f}
+
+
+def mean_k2(df: pd.DataFrame) -> float:
+    """Mean k2 of one wavelength's records for a multi-wavelength combination.
+
+    Where some records measured a tail, a missing k2 counts as 0 (as for a single
+    wavelength). Where none did, k2 is the mean k1: the resistant pool decays at the
+    bulk rate there, rather than being immune to that wavelength.
+    """
+    if df[COL_K2].notna().any():
+        return df[COL_K2].fillna(0).mean()
+    return df[COL_K1].mean()
 
 
 def filter_wavelengths(df: pd.DataFrame, fluence_dict: dict) -> tuple[pd.DataFrame, dict]:
