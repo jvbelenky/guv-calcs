@@ -55,6 +55,9 @@ today=$(date +%Y-%m-%d)
 sed -i "s/## \[Unreleased\]/## [Unreleased]\n\n## [$new_version] - $today/" "$CHANGELOG"
 
 # --- Update .zenodo.json description with release notes ---
+# Zenodo reads .zenodo.json from the tagged commit. The file keeps the latest
+# release's title and notes on main; the next release strips them back to the
+# base text, so nothing has to be restored (and main ends on the tag).
 ZENODO_FILE=".zenodo.json"
 if [ -f "$ZENODO_FILE" ]; then
     # Extract this version's changelog as HTML and inject into .zenodo.json
@@ -102,15 +105,17 @@ release_html = '\n'.join(html_parts)
 with open('$ZENODO_FILE') as f:
     data = json.load(f)
 
+# The file carries the previous release's title and notes: strip them back to the base
+base_title = re.sub(r' v\d+\.\d+\.\d+(?=:|$)', '', data['title'], count=1)
+base_desc = data['description'].split('\n<hr>\n<h2>v', 1)[0]
+
 # Build versioned title: 'guv-calcs v0.8.0: subtitle'
-base_title = data['title']
 if ':' in base_title:
     name, subtitle = base_title.split(':', 1)
     data['title'] = f'{name.strip()} v{version}:{subtitle}'
 else:
     data['title'] = f'{base_title} v{version}'
 
-base_desc = data['description']
 data['description'] = base_desc + f'\n<hr>\n<h2>v{html.escape(version)} Release Notes</h2>\n' + release_html
 
 with open('$ZENODO_FILE', 'w') as f:
@@ -126,12 +131,6 @@ fi
 git add "$VERSION_FILE" "$CHANGELOG"
 git commit -m "Release v$new_version"
 git tag -a "v$new_version" -m "Release v$new_version"
-
-# Restore .zenodo.json to base description for next release
-if [ -f "$ZENODO_FILE" ]; then
-    git checkout HEAD~1 -- "$ZENODO_FILE"
-    git commit -m "Restore .zenodo.json base description"
-fi
 
 git push origin main
 git push origin "v$new_version"
