@@ -16,21 +16,15 @@ def eACH_UV(irrad, k1, k2=0, f=0):
     Calculate equivalent air changes per hour from UV.
 
     For multi-wavelength: pass lists for irrad, k1, k2, f (same length).
-    f is a property of the population, so its mean is shared by every
-    wavelength (as in survival_fraction); eACH is then -dS/dt at t=0.
+    The eACH values are additive across wavelengths.
     """
     if isinstance(irrad, (list, tuple)):
-        f_eff = sum(f) / len(f) if len(f) else 0
-        return sum(eACH_UV(i, k, kk, f_eff) for i, k, kk in zip(irrad, k1, k2))
+        return sum(eACH_UV(i, k, kk, ff) for i, k, kk, ff in zip(irrad, k1, k2, f))
     return (k1 * (1 - f) + k2 * f) * irrad * 3.6
 
 
 def survival_fraction(t, irrad, k1, k2=0, f=0):
-    """Survival fraction S(t) for the biphasic inactivation model.
-
-    Multi-wavelength: dose rates add per pool; f (a population property) is
-    the mean of the f list.
-    """
+    """Survival fraction S(t) for the biphasic inactivation model."""
     t = np.asarray(t)
     if isinstance(irrad, (list, tuple)):
         if len(irrad) == 0:

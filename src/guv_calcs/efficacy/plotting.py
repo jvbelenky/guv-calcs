@@ -19,8 +19,7 @@ from .constants import (
     COL_MEDIUM,
     COL_K1,
     COL_K2,
-    COL_K2_MODEL,
-    COL_F_MODEL,
+    COL_RESISTANT,
     COL_EACH,
     COL_CADR_LPS,
     COL_CADR_CFM,
@@ -37,6 +36,7 @@ from .utils import (
     is_time_column,
 )
 from .math import seconds_to_S, survival_fraction
+from ._kinetics import parse_resistant
 
 __all__ = ["plot_swarm", "plot_survival", "plot_wavelength"]
 
@@ -1070,10 +1070,14 @@ def plot_survival(
                     break
 
                 k2_vals = (
-                    wv_df.loc[wv_df[COL_K1].notna(), COL_K2_MODEL].values
+                    wv_df[COL_K2].fillna(0).values
+                    if COL_K2 in wv_df.columns
+                    else np.zeros(len(k1_vals))
                 )
                 f_vals = (
-                    wv_df.loc[wv_df[COL_K1].notna(), COL_F_MODEL].values
+                    wv_df[COL_RESISTANT].apply(parse_resistant).values
+                    if COL_RESISTANT in wv_df.columns
+                    else np.zeros(len(k1_vals))
                 )
 
                 irrad_list.append(fluence_dict[wv])
@@ -1106,10 +1110,14 @@ def plot_survival(
             # Single wavelength: get mean k values
             k1_vals = sp_df[COL_K1].dropna().values
             k2_vals = (
-                sp_df.loc[sp_df[COL_K1].notna(), COL_K2_MODEL].values
+                sp_df[COL_K2].fillna(0).values
+                if COL_K2 in sp_df.columns
+                else np.zeros(len(k1_vals))
             )
             f_vals = (
-                sp_df.loc[sp_df[COL_K1].notna(), COL_F_MODEL].values
+                sp_df[COL_RESISTANT].apply(parse_resistant).values
+                if COL_RESISTANT in sp_df.columns
+                else np.zeros(len(k1_vals))
             )
 
             if len(k1_vals) == 0:

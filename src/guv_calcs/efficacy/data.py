@@ -22,7 +22,6 @@ from .constants import (
     COL_CADR_CFM,
     BASE_DISPLAY_COLS,
 )
-from ._kinetics import resolve_tails
 from .math import CADR_CFM, CADR_LPS, eACH_UV, log1, log2, log3, log4, log5
 from .plotting import plot_swarm, plot_survival, plot_wavelength
 from .utils import auto_select_time_columns
@@ -82,7 +81,7 @@ class InactivationData:
     @classmethod
     def get_full(cls) -> pd.DataFrame:
         """Return full disinfection table (cached, returns copy)."""
-        return resolve_tails(get_full_disinfection_table())
+        return get_full_disinfection_table().copy()
 
     @classmethod
     def get_valid_categories(cls) -> list[str]:
